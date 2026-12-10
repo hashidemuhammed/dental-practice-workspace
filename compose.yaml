@@ -1,0 +1,41 @@
+name: dental-practice-workspace
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest@sha256:ea23d20f3e6130217a2e6228930dab47d061774b116d9ddda4a524d6b6085df1
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Set a local synthetic SQL Server password in .env}
+    volumes: [sql-data:/var/opt/mssql]
+    healthcheck:
+      test: [CMD-SHELL, '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$${MSSQL_SA_PASSWORD}" -C -b -Q "SELECT 1"']
+      interval: 5s
+      timeout: 4s
+      retries: 30
+  migrate:
+    image: mcr.microsoft.com/mssql/server:2022-latest@sha256:ea23d20f3e6130217a2e6228930dab47d061774b116d9ddda4a524d6b6085df1
+    environment:
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Set a local synthetic SQL Server password in .env}
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ['exec /opt/mssql-tools18/bin/sqlcmd -S db -U sa -P "$${MSSQL_SA_PASSWORD}" -C -b -i /setup/0001_foundation.sql']
+    volumes: ["./sql:/setup:ro"]
+    depends_on:
+      db: {condition: service_healthy}
+  api:
+    build:
+      context: .
+      dockerfile: src/DentalPractice.Api/Dockerfile
+    environment:
+      DentalMode: synthetic-only
+      ConnectionStrings__Clinic: "Server=db;Database=DentalPracticeDemo;User ID=sa;Password=${MSSQL_SA_PASSWORD:?Set a local synthetic SQL Server password in .env};Encrypt=True;TrustServerCertificate=True;Connect Timeout=3"
+    ports: ["127.0.0.1:8000:8080"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  web:
+    build: ./web
+    environment:
+      DENTAL_API_ORIGIN: http://api:8080
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [api]
+volumes:
+  sql-data:

@@ -1,0 +1,3 @@
+PASS: non-synthetic mode rejected at startup
+PASS: API and SSR agree on SQL/schema unavailable
+NOT_RUN: SQL Server startup, migration replay, ready-state count, Compose and visual browser walkthroughs
