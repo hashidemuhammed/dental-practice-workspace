@@ -1,0 +1,266 @@
+using DentalPractice.Domain;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+
+namespace DentalPractice.Infrastructure;
+
+public static class SyntheticFixtures
+{
+    public const string DemoPassword = "DemoClinic#2026!";
+
+    public const string ClinicAAdminLogin = "admin.clinica";
+    public const string ClinicAReceptionistLogin = "reception.clinica";
+    public const string ClinicADentistLogin = "dentist.clinica";
+    public const string DualClinicianLogin = "dual.clinician";
+    public const string ClinicBAdminLogin = "admin.clinicb";
+    public const string ClinicBDentistLogin = "dentist.clinicb";
+    public const string PlatformReviewerLogin = "reviewer.platform";
+    public const string PatientClinicALogin = "patient.clinica";
+    public const string PatientClinicBLogin = "patient.clinicb";
+}
+
+public sealed class SyntheticSeeder(
+    DentalPracticeDbContext dbContext,
+    UserManager<Principal> userManager)
+{
+    public async Task SeedAsync(CancellationToken cancellationToken)
+    {
+        var utcNow = DateTimeOffset.UtcNow;
+
+        await EnsureClinicAsync(1, "CLINIC-A", "Synthetic clinic A", "Northbridge", "Europe/London", cancellationToken);
+        await EnsureClinicAsync(2, "CLINIC-B", "Synthetic clinic B", "Southport", "Europe/London", cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        var adminA = await EnsurePrincipalAsync(SyntheticFixtures.ClinicAAdminLogin, "Alex Mercer (Clinic A Admin)", utcNow);
+        var receptionA = await EnsurePrincipalAsync(SyntheticFixtures.ClinicAReceptionistLogin, "Riley Brooks (Clinic A Receptionist)", utcNow);
+        var dentistA = await EnsurePrincipalAsync(SyntheticFixtures.ClinicADentistLogin, "Dr. Jordan Hayes (Clinic A Dentist)", utcNow);
+        var dualClinician = await EnsurePrincipalAsync(SyntheticFixtures.DualClinicianLogin, "Dr. Morgan Patel (Dual-Clinic Staff)", utcNow);
+        var adminB = await EnsurePrincipalAsync(SyntheticFixtures.ClinicBAdminLogin, "Casey Quinn (Clinic B Admin)", utcNow);
+        var dentistB = await EnsurePrincipalAsync(SyntheticFixtures.ClinicBDentistLogin, "Dr. Avery Lin (Clinic B Dentist)", utcNow);
+        var reviewer = await EnsurePrincipalAsync(SyntheticFixtures.PlatformReviewerLogin, "Taylor Vance (Platform Reviewer)", utcNow);
+        var patientUserA = await EnsurePrincipalAsync(SyntheticFixtures.PatientClinicALogin, "Samira Vance", utcNow);
+        var patientUserB = await EnsurePrincipalAsync(SyntheticFixtures.PatientClinicBLogin, "Devon Clark", utcNow);
+
+        await EnsureMembershipAsync(1, adminA.Id, ClinicCapability.ClinicAdmin, utcNow, cancellationToken);
+        await EnsureMembershipAsync(1, receptionA.Id, ClinicCapability.Receptionist, utcNow, cancellationToken);
+        await EnsureMembershipAsync(1, dentistA.Id, ClinicCapability.Dentist, utcNow, cancellationToken);
+        await EnsureMembershipAsync(1, dualClinician.Id, ClinicCapability.Dentist, utcNow, cancellationToken);
+        await EnsureMembershipAsync(2, dualClinician.Id, ClinicCapability.Receptionist, utcNow, cancellationToken);
+        await EnsureMembershipAsync(2, adminB.Id, ClinicCapability.ClinicAdmin, utcNow, cancellationToken);
+        await EnsureMembershipAsync(2, dentistB.Id, ClinicCapability.Dentist, utcNow, cancellationToken);
+        await EnsureMembershipAsync(1, reviewer.Id, ClinicCapability.PlatformReviewer, utcNow, cancellationToken);
+
+        await EnsureDentistProfileAsync(
+            1,
+            dentistA.Id,
+            "DEN-A-1001",
+            "General Dentistry",
+            """{"mon":"09:00-17:00","tue":"09:00-17:00","wed":"09:00-17:00","thu":"09:00-17:00","fri":"09:00-15:00"}""",
+            cancellationToken);
+
+        await EnsureDentistProfileAsync(
+            1,
+            dualClinician.Id,
+            "DEN-DUAL-2001",
+            "Restorative Dentistry",
+            """{"mon":"08:30-13:00","wed":"08:30-16:30","fri":"08:30-13:00"}""",
+            cancellationToken);
+
+        await EnsureDentistProfileAsync(
+            2,
+            dentistB.Id,
+            "DEN-B-3001",
+            "Endodontics",
+            """{"tue":"09:00-17:30","thu":"09:00-17:30","fri":"09:00-16:00"}""",
+            cancellationToken);
+
+        await EnsureClinicSettingsAsync(1, adminA.Id, """{"appointmentSlotMinutes":30,"allowSelfRegistration":true}""", utcNow, cancellationToken);
+        await EnsureClinicSettingsAsync(2, adminB.Id, """{"appointmentSlotMinutes":30,"allowSelfRegistration":true}""", utcNow, cancellationToken);
+
+        var patientIdentityA = await EnsurePatientIdentityAsync(patientUserA, "Samira Vance", utcNow, cancellationToken);
+        var patientIdentityB = await EnsurePatientIdentityAsync(patientUserB, "Devon Clark", utcNow, cancellationToken);
+
+        await EnsurePatientGrantAsync(1, patientIdentityA.Id, utcNow, cancellationToken);
+        await EnsurePatientGrantAsync(2, patientIdentityB.Id, utcNow, cancellationToken);
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task EnsureClinicAsync(
+        int id,
+        string code,
+        string name,
+        string town,
+        string timezone,
+        CancellationToken cancellationToken)
+    {
+        var existing = await dbContext.Clinics.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
+        if (existing is not null)
+            return;
+
+        dbContext.Clinics.Add(new Clinic
+        {
+            Id = id,
+            Code = code,
+            Name = name,
+            Town = town,
+            Timezone = timezone,
+            IsActive = true
+        });
+    }
+
+    private async Task<Principal> EnsurePrincipalAsync(string username, string displayName, DateTimeOffset utcNow)
+    {
+        var existing = await userManager.FindByNameAsync(username);
+        if (existing is not null)
+            return existing;
+
+        var principal = new Principal
+        {
+            Id = Guid.NewGuid(),
+            UserName = username,
+            DisplayName = displayName,
+            IsActive = true,
+            CreatedAtUtc = utcNow
+        };
+
+        var result = await userManager.CreateAsync(principal, SyntheticFixtures.DemoPassword);
+        if (!result.Succeeded)
+        {
+            var errors = string.Join("; ", result.Errors.Select(e => e.Description));
+            throw new InvalidOperationException($"Failed to seed synthetic principal '{username}': {errors}");
+        }
+
+        return principal;
+    }
+
+    private async Task EnsureMembershipAsync(
+        int clinicId,
+        Guid principalId,
+        ClinicCapability capability,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken)
+    {
+        var exists = await dbContext.Memberships.AnyAsync(
+            m => m.ClinicId == clinicId
+                && m.PrincipalId == principalId
+                && m.Capability == capability
+                && m.RevokedAtUtc == null,
+            cancellationToken);
+
+        if (exists)
+            return;
+
+        dbContext.Memberships.Add(new Membership
+        {
+            Id = Guid.NewGuid(),
+            ClinicId = clinicId,
+            PrincipalId = principalId,
+            Capability = capability,
+            ValidFromUtc = utcNow.AddMinutes(-1)
+        });
+    }
+
+    private async Task EnsureDentistProfileAsync(
+        int clinicId,
+        Guid principalId,
+        string licenseNumber,
+        string specialty,
+        string workingHoursJson,
+        CancellationToken cancellationToken)
+    {
+        var exists = await dbContext.DentistProfiles.AnyAsync(
+            d => d.ClinicId == clinicId && d.PrincipalId == principalId,
+            cancellationToken);
+
+        if (exists)
+            return;
+
+        dbContext.DentistProfiles.Add(new DentistProfile
+        {
+            Id = Guid.NewGuid(),
+            ClinicId = clinicId,
+            PrincipalId = principalId,
+            LicenseNumber = licenseNumber,
+            Specialty = specialty,
+            WorkingHoursJson = workingHoursJson,
+            IsActive = true
+        });
+    }
+
+    private async Task EnsureClinicSettingsAsync(
+        int clinicId,
+        Guid updatedByPrincipalId,
+        string settingsJson,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken)
+    {
+        var exists = await dbContext.ClinicSettingsVersions.AnyAsync(
+            s => s.ClinicId == clinicId && s.Version == 1,
+            cancellationToken);
+
+        if (exists)
+            return;
+
+        dbContext.ClinicSettingsVersions.Add(new ClinicSettingsVersion
+        {
+            Id = Guid.NewGuid(),
+            ClinicId = clinicId,
+            Version = 1,
+            SettingsJson = settingsJson,
+            UpdatedByPrincipalId = updatedByPrincipalId,
+            CreatedAtUtc = utcNow
+        });
+    }
+
+    private async Task<PatientIdentity> EnsurePatientIdentityAsync(
+        Principal principal,
+        string fullName,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken)
+    {
+        var normalized = (principal.UserName ?? string.Empty).Trim().ToUpperInvariant();
+        var existing = await dbContext.PatientIdentities.FirstOrDefaultAsync(
+            p => p.PrincipalId == principal.Id || p.NormalizedLogin == normalized,
+            cancellationToken);
+
+        if (existing is not null)
+            return existing;
+
+        var identity = new PatientIdentity
+        {
+            Id = Guid.NewGuid(),
+            PrincipalId = principal.Id,
+            NormalizedLogin = normalized,
+            FullName = fullName,
+            CreatedAtUtc = utcNow
+        };
+        dbContext.PatientIdentities.Add(identity);
+        return identity;
+    }
+
+    private async Task EnsurePatientGrantAsync(
+        int clinicId,
+        Guid patientIdentityId,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken)
+    {
+        var exists = await dbContext.ClinicPatientGrants.AnyAsync(
+            g => g.ClinicId == clinicId
+                && g.PatientIdentityId == patientIdentityId
+                && g.RevokedAtUtc == null,
+            cancellationToken);
+
+        if (exists)
+            return;
+
+        dbContext.ClinicPatientGrants.Add(new ClinicPatientGrant
+        {
+            Id = Guid.NewGuid(),
+            ClinicId = clinicId,
+            PatientIdentityId = patientIdentityId,
+            Status = ClinicPatientGrantStatus.Active,
+            GrantedAtUtc = utcNow
+        });
+    }
+}

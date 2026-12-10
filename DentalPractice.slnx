@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DentalPractice.Api/DentalPractice.Api.csproj" />
+    <Project Path="src/DentalPractice.Application/DentalPractice.Application.csproj" />
+    <Project Path="src/DentalPractice.Domain/DentalPractice.Domain.csproj" />
+    <Project Path="src/DentalPractice.Infrastructure/DentalPractice.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DentalPractice.Tests/DentalPractice.Tests.csproj" />
+  </Folder>
+</Solution>

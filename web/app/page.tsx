@@ -1,31 +1,90 @@
+import { cookies } from "next/headers";
+import { getApiOrigin, SESSION_COOKIE_NAME } from "../lib/api-config";
+import type { FoundationSummary, SessionPayload } from "../lib/types";
+import { WorkspaceClient } from "./components/WorkspaceClient";
+
 export const dynamic = "force-dynamic";
 
-type Summary = { status: "ready"; mode: string; schemaVersion: number; sampleClinicCount: number };
-
-async function loadSummary(): Promise<Summary | null> {
+async function loadSummary(): Promise<FoundationSummary | null> {
   try {
-    const origin = process.env.DENTAL_API_ORIGIN ?? "http://127.0.0.1:8000";
-    const response = await fetch(new URL("/api/v1/foundation/summary", origin), {
-      cache: "no-store", signal: AbortSignal.timeout(4500)
+    const response = await fetch(new URL("/api/v1/foundation/summary", getApiOrigin()), {
+      cache: "no-store",
+      signal: AbortSignal.timeout(4500)
     });
     if (!response.ok) return null;
-    const data: Summary = await response.json();
+    const data: FoundationSummary = await response.json();
     return data.status === "ready" && Number.isInteger(data.sampleClinicCount) ? data : null;
   } catch {
     return null;
   }
 }
 
+async function loadInitialSession(): Promise<{
+  session: SessionPayload | null;
+  expired: boolean;
+}> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  if (!token) {
+    return { session: null, expired: false };
+  }
+
+  try {
+    const response = await fetch(new URL("/api/v1/session", getApiOrigin()), {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(4500)
+    });
+
+    if (response.status === 401) {
+      return { session: null, expired: true };
+    }
+    if (!response.ok) {
+      return { session: null, expired: false };
+    }
+
+    const session: SessionPayload = await response.json();
+    return { session, expired: false };
+  } catch {
+    return { session: null, expired: false };
+  }
+}
+
 export default async function Page() {
-  const summary = await loadSummary();
-  return <main>
-    <h1>Practice workspace</h1>
-    {summary ? <section>
-      <h2>Runtime status</h2>
-      <dl>
-        <dt>Database schema</dt><dd>{summary.schemaVersion}</dd>
-        <dt>Synthetic clinics</dt><dd>{summary.sampleClinicCount}</dd>
-      </dl>
-    </section> : <p role="status">Clinic data is unavailable. Check API readiness and refresh.</p>}
-  </main>;
+  const [summary, initialAuth] = await Promise.all([loadSummary(), loadInitialSession()]);
+
+  return (
+    <main>
+      <h1>Practice workspace</h1>
+      {summary ? (
+        <section aria-labelledby="runtime-status-heading">
+          <div className="section-head">
+            <h2 id="runtime-status-heading">Runtime status</h2>
+            <span className="badge badge-success">Ready · {summary.mode}</span>
+          </div>
+          <dl className="summary-grid">
+            <div>
+              <dt>Database schema</dt>
+              <dd>{summary.schemaVersion}</dd>
+            </div>
+            <div>
+              <dt>Synthetic clinics</dt>
+              <dd>{summary.sampleClinicCount}</dd>
+            </div>
+          </dl>
+        </section>
+      ) : (
+        <section className="alert alert-danger" role="status">
+          <p>Clinic data is unavailable. Check API readiness and refresh.</p>
+        </section>
+      )}
+
+      {summary && (
+        <WorkspaceClient
+          initialSession={initialAuth.session}
+          initialSessionExpired={initialAuth.expired}
+        />
+      )}
+    </main>
+  );
 }
