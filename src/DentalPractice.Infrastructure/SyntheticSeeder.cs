@@ -27,8 +27,8 @@ public sealed class SyntheticSeeder(
     {
         var utcNow = DateTimeOffset.UtcNow;
 
-        await EnsureClinicAsync(1, "CLINIC-A", "Synthetic clinic A", "Northbridge", "Europe/London", cancellationToken);
-        await EnsureClinicAsync(2, "CLINIC-B", "Synthetic clinic B", "Southport", "Europe/London", cancellationToken);
+        await EnsureClinicAsync(1, "CLINIC-A", "Synthetic clinic A", "Northbridge", "Europe/London", 53.7997, -1.5492, cancellationToken);
+        await EnsureClinicAsync(2, "CLINIC-B", "Synthetic clinic B", "Southport", "Europe/London", 53.6458, -3.0101, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
 
         var adminA = await EnsurePrincipalAsync(SyntheticFixtures.ClinicAAdminLogin, "Alex Mercer (Clinic A Admin)", utcNow);
@@ -50,7 +50,7 @@ public sealed class SyntheticSeeder(
         await EnsureMembershipAsync(2, dentistB.Id, ClinicCapability.Dentist, utcNow, cancellationToken);
         await EnsureMembershipAsync(1, reviewer.Id, ClinicCapability.PlatformReviewer, utcNow, cancellationToken);
 
-        await EnsureDentistProfileAsync(
+        var profileDentistA = await EnsureDentistProfileAsync(
             1,
             dentistA.Id,
             "DEN-A-1001",
@@ -58,7 +58,7 @@ public sealed class SyntheticSeeder(
             """{"mon":"09:00-17:00","tue":"09:00-17:00","wed":"09:00-17:00","thu":"09:00-17:00","fri":"09:00-15:00"}""",
             cancellationToken);
 
-        await EnsureDentistProfileAsync(
+        var profileDual = await EnsureDentistProfileAsync(
             1,
             dualClinician.Id,
             "DEN-DUAL-2001",
@@ -66,13 +66,19 @@ public sealed class SyntheticSeeder(
             """{"mon":"08:30-13:00","wed":"08:30-16:30","fri":"08:30-13:00"}""",
             cancellationToken);
 
-        await EnsureDentistProfileAsync(
+        var profileDentistB = await EnsureDentistProfileAsync(
             2,
             dentistB.Id,
             "DEN-B-3001",
             "Endodontics",
             """{"tue":"09:00-17:30","thu":"09:00-17:30","fri":"09:00-16:00"}""",
             cancellationToken);
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await EnsureAvailabilityRuleAsync(1, profileDentistA, "Europe/London", cancellationToken);
+        await EnsureAvailabilityRuleAsync(1, profileDual, "Europe/London", cancellationToken);
+        await EnsureAvailabilityRuleAsync(2, profileDentistB, "Europe/London", cancellationToken);
 
         await EnsureClinicSettingsAsync(1, adminA.Id, """{"appointmentSlotMinutes":30,"allowSelfRegistration":true}""", utcNow, cancellationToken);
         await EnsureClinicSettingsAsync(2, adminB.Id, """{"appointmentSlotMinutes":30,"allowSelfRegistration":true}""", utcNow, cancellationToken);
@@ -92,11 +98,20 @@ public sealed class SyntheticSeeder(
         string name,
         string town,
         string timezone,
+        double latitude,
+        double longitude,
         CancellationToken cancellationToken)
     {
         var existing = await dbContext.Clinics.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
         if (existing is not null)
+        {
+            if (existing.Latitude == 0 && existing.Longitude == 0)
+            {
+                existing.Latitude = latitude;
+                existing.Longitude = longitude;
+            }
             return;
+        }
 
         dbContext.Clinics.Add(new Clinic
         {
@@ -105,6 +120,8 @@ public sealed class SyntheticSeeder(
             Name = name,
             Town = town,
             Timezone = timezone,
+            Latitude = latitude,
+            Longitude = longitude,
             IsActive = true
         });
     }
@@ -161,7 +178,7 @@ public sealed class SyntheticSeeder(
         });
     }
 
-    private async Task EnsureDentistProfileAsync(
+    private async Task<DentistProfile> EnsureDentistProfileAsync(
         int clinicId,
         Guid principalId,
         string licenseNumber,
@@ -169,14 +186,14 @@ public sealed class SyntheticSeeder(
         string workingHoursJson,
         CancellationToken cancellationToken)
     {
-        var exists = await dbContext.DentistProfiles.AnyAsync(
+        var existing = await dbContext.DentistProfiles.FirstOrDefaultAsync(
             d => d.ClinicId == clinicId && d.PrincipalId == principalId,
             cancellationToken);
 
-        if (exists)
-            return;
+        if (existing is not null)
+            return existing;
 
-        dbContext.DentistProfiles.Add(new DentistProfile
+        var profile = new DentistProfile
         {
             Id = Guid.NewGuid(),
             ClinicId = clinicId,
@@ -184,6 +201,35 @@ public sealed class SyntheticSeeder(
             LicenseNumber = licenseNumber,
             Specialty = specialty,
             WorkingHoursJson = workingHoursJson,
+            IsActive = true
+        };
+        dbContext.DentistProfiles.Add(profile);
+        return profile;
+    }
+
+    private async Task EnsureAvailabilityRuleAsync(
+        int clinicId,
+        DentistProfile profile,
+        string localTimezone,
+        CancellationToken cancellationToken)
+    {
+        var exists = await dbContext.AvailabilityRules.AnyAsync(
+            r => r.ClinicId == clinicId && r.DentistId == profile.Id && r.IsActive,
+            cancellationToken);
+
+        if (exists)
+            return;
+
+        dbContext.AvailabilityRules.Add(new AvailabilityRule
+        {
+            Id = Guid.NewGuid(),
+            ClinicId = clinicId,
+            DentistId = profile.Id,
+            LocalTimezone = localTimezone,
+            EffectiveFromUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+            EffectiveToUtc = null,
+            WorkingHoursJson = profile.WorkingHoursJson,
+            SlotDurationMinutes = 30,
             IsActive = true
         });
     }

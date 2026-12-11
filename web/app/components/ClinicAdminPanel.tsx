@@ -434,8 +434,8 @@ export function ClinicAdminPanel({
                     </td>
                     <td>
                       {member.dentistProfile
-                        ? `${member.dentistProfile.licenseNumber} · ${member.dentistProfile.specialty}`
-                        : "—"}
+                        ? `${member.dentistProfile.licenseNumber} | ${member.dentistProfile.specialty}`
+                        : "-"}
                     </td>
                     <td>
                       {isMutableCapability ? (

@@ -122,6 +122,7 @@ builder.Services.AddRateLimiter(options =>
 
 builder.Services.AddScoped<IAuditWriter, SqlAuditWriter>();
 builder.Services.AddScoped<IScopeAuthorizationService, SqlScopeAuthorizationService>();
+builder.Services.AddScoped<ISchedulingService, SqlSchedulingService>();
 builder.Services.AddScoped<SyntheticSeeder>();
 
 var app = builder.Build();
@@ -165,6 +166,9 @@ app.MapGet("/api/v1/foundation/summary", ReadFoundation);
 app.MapAuthEndpoints();
 app.MapClinicEndpoints();
 app.MapAuditEndpoints();
+app.MapPublicDiscoveryEndpoints();
+app.MapAppointmentEndpoints();
+app.MapReceptionEndpoints();
 
 app.Run();
 
