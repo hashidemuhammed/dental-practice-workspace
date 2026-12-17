@@ -1,0 +1,7 @@
+Timestamp (UTC): 2026-12-17T16:28:45Z
+docker info: OK
+Edge binary: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
+Initial: /health/live=200 /health/ready=200 /web=200
+DB Stopped: /health/live=200 /health/ready=503 /web=200
+DB Recovered: /health/live=200 /health/ready=200 /web=200
+Teardown: docker compose down -v completed
