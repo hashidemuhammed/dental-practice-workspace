@@ -88,7 +88,14 @@ public sealed class SyntheticSeeder(
 
         await EnsurePatientGrantAsync(1, patientIdentityA.Id, utcNow, cancellationToken);
         await EnsurePatientGrantAsync(2, patientIdentityB.Id, utcNow, cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
 
+        var regA = await EnsurePatientRegistrationAsync(1, patientIdentityA.Id, "CHART-A-0001", "Samira Vance", new DateOnly(1991, 4, 12), "555-0101", receptionA.Id, utcNow, cancellationToken);
+        var regB = await EnsurePatientRegistrationAsync(2, patientIdentityB.Id, "CHART-B-0001", "Devon Clark", new DateOnly(1987, 9, 23), "555-0202", dualClinician.Id, utcNow, cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await EnsureCareGrantAsync(1, regA.Id, profileDentistA.Id, adminA.Id, utcNow, cancellationToken);
+        await EnsureCareGrantAsync(2, regB.Id, profileDentistB.Id, adminB.Id, utcNow, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
@@ -307,6 +314,74 @@ public sealed class SyntheticSeeder(
             PatientIdentityId = patientIdentityId,
             Status = ClinicPatientGrantStatus.Active,
             GrantedAtUtc = utcNow
+        });
+    }
+
+    private async Task<PatientRegistration> EnsurePatientRegistrationAsync(
+        int clinicId,
+        Guid patientIdentityId,
+        string chartRef,
+        string fullName,
+        DateOnly? dateOfBirth,
+        string? operationalPhone,
+        Guid registeredByPrincipalId,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken)
+    {
+        var existing = await dbContext.PatientRegistrations.FirstOrDefaultAsync(
+            r => r.ClinicId == clinicId && (r.PatientIdentityId == patientIdentityId || r.ChartRef == chartRef),
+            cancellationToken);
+        if (existing is not null)
+            return existing;
+
+        var registration = new PatientRegistration
+        {
+            Id = Guid.NewGuid(),
+            ClinicId = clinicId,
+            PatientIdentityId = patientIdentityId,
+            ChartRef = chartRef,
+            FullName = fullName,
+            DateOfBirth = dateOfBirth,
+            OperationalPhone = operationalPhone,
+            RegisteredByPrincipalId = registeredByPrincipalId,
+            AllergyStatus = AllergyStatus.Unknown,
+            AllergyStatusSource = AllergyStatusSource.None,
+            AllergyStatusVerificationState = AllergyStatusVerificationState.NotAssessed,
+            Version = 1,
+            CreatedAtUtc = utcNow,
+            UpdatedAtUtc = utcNow
+        };
+        dbContext.PatientRegistrations.Add(registration);
+        return registration;
+    }
+
+    private async Task EnsureCareGrantAsync(
+        int clinicId,
+        Guid patientRegistrationId,
+        Guid dentistProfileId,
+        Guid grantedByPrincipalId,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken)
+    {
+        var exists = await dbContext.ClinicPatientCareGrants.AnyAsync(
+            g => g.ClinicId == clinicId
+                && g.PatientRegistrationId == patientRegistrationId
+                && g.DentistProfileId == dentistProfileId,
+            cancellationToken);
+        if (exists)
+            return;
+
+        dbContext.ClinicPatientCareGrants.Add(new ClinicPatientCareGrant
+        {
+            Id = Guid.NewGuid(),
+            ClinicId = clinicId,
+            PatientRegistrationId = patientRegistrationId,
+            DentistProfileId = dentistProfileId,
+            Status = CareGrantStatus.Active,
+            Purpose = "direct_care",
+            GrantedByPrincipalId = grantedByPrincipalId,
+            GrantedAtUtc = utcNow,
+            Version = 1
         });
     }
 }

@@ -20,6 +20,11 @@ public sealed class DentalPracticeDbContext(DbContextOptions<DentalPracticeDbCon
     public DbSet<SlotClaim> SlotClaims => Set<SlotClaim>();
     public DbSet<AppointmentEvent> AppointmentEvents => Set<AppointmentEvent>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+    public DbSet<PatientRegistration> PatientRegistrations => Set<PatientRegistration>();
+    public DbSet<ClinicPatientCareGrant> ClinicPatientCareGrants => Set<ClinicPatientCareGrant>();
+    public DbSet<HistoryEntry> HistoryEntries => Set<HistoryEntry>();
+    public DbSet<AllergyRecord> AllergyRecords => Set<AllergyRecord>();
+    public DbSet<VerificationEvent> VerificationEvents => Set<VerificationEvent>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -272,6 +277,152 @@ public sealed class DentalPracticeDbContext(DbContextOptions<DentalPracticeDbCon
             entity.Property(x => x.ResourceId).HasMaxLength(128).IsRequired();
             entity.Property(x => x.ResponseBodyJson).IsRequired();
             entity.HasIndex(x => new { x.ActorKey, x.Operation, x.IdempotencyKey }).IsUnique();
+        });
+
+        builder.Entity<PatientRegistration>(entity =>
+        {
+            entity.ToTable("PatientRegistrations");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.ChartRef).HasMaxLength(64).IsRequired();
+            entity.Property(x => x.FullName).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.OperationalPhone).HasMaxLength(32);
+            entity.Property(x => x.AllergyStatus).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(x => x.AllergyStatusSource).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(x => x.AllergyStatusVerificationState).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(x => x.Version).IsConcurrencyToken().IsRequired();
+
+            entity.HasIndex(x => new { x.ClinicId, x.ChartRef }).IsUnique();
+            entity.HasIndex(x => new { x.ClinicId, x.PatientIdentityId })
+                .IsUnique()
+                .HasFilter("[PatientIdentityId] IS NOT NULL");
+
+            entity.HasOne(x => x.Clinic)
+                .WithMany()
+                .HasForeignKey(x => x.ClinicId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.PatientIdentity)
+                .WithMany()
+                .HasForeignKey(x => x.PatientIdentityId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<ClinicPatientCareGrant>(entity =>
+        {
+            entity.ToTable("ClinicPatientCareGrants");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(x => x.Purpose).HasMaxLength(64).IsRequired();
+            entity.Property(x => x.Version).IsConcurrencyToken().IsRequired();
+
+            entity.HasIndex(x => new { x.ClinicId, x.PatientRegistrationId, x.DentistProfileId })
+                .IsUnique()
+                .HasFilter("[Status] = N'Active' AND [RevokedAtUtc] IS NULL");
+
+            entity.HasOne(x => x.Clinic)
+                .WithMany()
+                .HasForeignKey(x => x.ClinicId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.PatientRegistration)
+                .WithMany()
+                .HasForeignKey(x => x.PatientRegistrationId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.DentistProfile)
+                .WithMany()
+                .HasForeignKey(x => x.DentistProfileId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<HistoryEntry>(entity =>
+        {
+            entity.ToTable("HistoryEntries");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Type).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(x => x.Source).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(x => x.Statement).HasMaxLength(2000).IsRequired();
+            entity.Property(x => x.EnteredByRole).HasMaxLength(64).IsRequired();
+            entity.Property(x => x.VerificationState).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(x => x.VerificationNote).HasMaxLength(1000);
+
+            entity.HasIndex(x => new { x.PatientRegistrationId, x.RecordedAtUtc });
+            entity.HasIndex(x => x.SupersedesEntryId);
+
+            entity.HasOne(x => x.Clinic)
+                .WithMany()
+                .HasForeignKey(x => x.ClinicId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.PatientRegistration)
+                .WithMany()
+                .HasForeignKey(x => x.PatientRegistrationId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.SupersedesEntry)
+                .WithMany()
+                .HasForeignKey(x => x.SupersedesEntryId)
+                .OnDelete(DeleteBehavior.NoAction);
+        });
+
+        builder.Entity<AllergyRecord>(entity =>
+        {
+            entity.ToTable("AllergyRecords");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.AssertionType).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(x => x.Allergen).HasMaxLength(200);
+            entity.Property(x => x.ReactionSummary).HasMaxLength(500);
+            entity.Property(x => x.ReportedSeverityLabel).HasMaxLength(64);
+            entity.Property(x => x.Source).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(x => x.VerificationState).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(x => x.VerificationNote).HasMaxLength(500);
+
+            entity.HasIndex(x => new { x.PatientRegistrationId, x.RecordedAtUtc });
+            entity.HasIndex(x => x.SupersedesAllergyRecordId);
+
+            entity.HasOne(x => x.Clinic)
+                .WithMany()
+                .HasForeignKey(x => x.ClinicId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.PatientRegistration)
+                .WithMany()
+                .HasForeignKey(x => x.PatientRegistrationId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.SupersedesAllergyRecord)
+                .WithMany()
+                .HasForeignKey(x => x.SupersedesAllergyRecordId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            entity.HasOne(x => x.HistoryEntry)
+                .WithMany()
+                .HasForeignKey(x => x.HistoryEntryId)
+                .OnDelete(DeleteBehavior.NoAction);
+        });
+
+        builder.Entity<VerificationEvent>(entity =>
+        {
+            entity.ToTable("VerificationEvents");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).UseIdentityColumn();
+            entity.Property(x => x.Action).HasMaxLength(64).IsRequired();
+            entity.Property(x => x.VerificationState).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(x => x.Source).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(x => x.ActorRole).HasMaxLength(64).IsRequired();
+            entity.Property(x => x.VerificationNote).HasMaxLength(1000);
+
+            entity.HasIndex(x => new { x.PatientRegistrationId, x.Id });
+
+            entity.HasOne(x => x.Clinic)
+                .WithMany()
+                .HasForeignKey(x => x.ClinicId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.PatientRegistration)
+                .WithMany()
+                .HasForeignKey(x => x.PatientRegistrationId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

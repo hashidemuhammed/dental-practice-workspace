@@ -217,3 +217,106 @@ export type ClinicPatientSummary = {
   normalizedLogin: string;
   grantStatus: string;
 };
+
+export type PatientDemographics = {
+  id: string;
+  clinicId: number;
+  patientIdentityId: string | null;
+  chartRef: string;
+  fullName: string;
+  dateOfBirth: string | null;
+  operationalPhone: string | null;
+  version: number;
+  createdAtUtc: string;
+};
+
+export type CareGrantItem = {
+  grantId: string;
+  clinicId: number;
+  patientRegistrationId: string;
+  chartRef: string;
+  dentistProfileId: string;
+  status: "Active" | "Revoked";
+  purpose: string;
+  grantedAtUtc: string;
+  revokedAtUtc: string | null;
+  version: number;
+};
+
+export type AllergyRecordItem = {
+  id: string;
+  assertionType: "Allergy" | "NoKnownAllergies";
+  allergen: string | null;
+  reactionSummary: string | null;
+  reportedSeverityLabel: string | null;
+  source: "PatientReported" | "ClinicianRecorded" | "ExternalUnverified";
+  verificationState: "Unverified" | "Verified" | "Disputed";
+  supersedesAllergyRecordId: string | null;
+  effectiveAtUtc: string;
+  recordedAtUtc: string;
+  verifiedByPrincipalId: string | null;
+  verifiedAtUtc: string | null;
+  verificationNote: string | null;
+  historyEntryId: string | null;
+};
+
+export type AllergyContext = {
+  status: "Unknown" | "NoKnownAllergies" | "Present";
+  source: "None" | "PatientReported" | "ClinicianRecorded";
+  verificationState: "NotAssessed" | "Unverified" | "Verified" | "Disputed";
+  records: AllergyRecordItem[];
+};
+
+export type HistoryEntryItem = {
+  id: string;
+  type: "MedicalHistory" | "MedicationHistory" | "DentalHistory" | "AllergyAssertion" | "GeneralNote";
+  source: "PatientReported" | "ClinicianRecorded" | "ExternalUnverified";
+  enteredByRole: string;
+  enteredByPrincipalId: string;
+  verificationState: "Unverified" | "Verified" | "Disputed";
+  effectiveAtUtc: string;
+  recordedAtUtc: string;
+  verifiedByPrincipalId: string | null;
+  verifiedAtUtc: string | null;
+  verificationNote: string | null;
+  supersedesEntryId: string | null;
+  statement: string;
+};
+
+export type VerificationEventItem = {
+  id: number;
+  action: string;
+  historyEntryId: string | null;
+  allergyRecordId: string | null;
+  supersedesEntryId: string | null;
+  verificationState: string;
+  source: string;
+  registrationVersion: number;
+  actorPrincipalId: string;
+  actorRole: string;
+  verificationNote: string | null;
+  occurredAtUtc: string;
+};
+
+export type PatientChart = {
+  patientRegistrationId: string;
+  clinicId: number;
+  chartRef: string;
+  fullName: string;
+  version: number;
+  allergyContext: AllergyContext;
+  historyEntries: HistoryEntryItem[];
+  disclaimers: string[];
+};
+
+export type PatientChartHistory = {
+  patientRegistrationId: string;
+  clinicId: number;
+  chartRef: string;
+  version: number;
+  allergyContext: AllergyContext;
+  historyEntries: HistoryEntryItem[];
+  allergyRecords: AllergyRecordItem[];
+  verificationEvents: VerificationEventItem[];
+  disclaimers: string[];
+};

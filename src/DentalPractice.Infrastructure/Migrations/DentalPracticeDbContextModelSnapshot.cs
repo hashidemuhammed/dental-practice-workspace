@@ -22,6 +22,83 @@ namespace DentalPractice.Infrastructure.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("DentalPractice.Domain.AllergyRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Allergen")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("AssertionType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<int>("ClinicId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("EffectiveAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("EnteredByPrincipalId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("HistoryEntryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PatientRegistrationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ReactionSummary")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset>("RecordedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ReportedSeverityLabel")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid?>("SupersedesAllergyRecordId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("VerificationNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("VerificationState")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTimeOffset?>("VerifiedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("VerifiedByPrincipalId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClinicId");
+
+                    b.HasIndex("HistoryEntryId");
+
+                    b.HasIndex("SupersedesAllergyRecordId");
+
+                    b.HasIndex("PatientRegistrationId", "RecordedAtUtc");
+
+                    b.ToTable("AllergyRecords", (string)null);
+                });
+
             modelBuilder.Entity("DentalPractice.Domain.Appointment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -290,6 +367,60 @@ namespace DentalPractice.Infrastructure.Migrations
                     b.ToTable("Clinics", (string)null);
                 });
 
+            modelBuilder.Entity("DentalPractice.Domain.ClinicPatientCareGrant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ClinicId")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("DentistProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("GrantedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("GrantedByPrincipalId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PatientRegistrationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTimeOffset?>("RevokedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("RevokedByPrincipalId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DentistProfileId");
+
+                    b.HasIndex("PatientRegistrationId");
+
+                    b.HasIndex("ClinicId", "PatientRegistrationId", "DentistProfileId")
+                        .IsUnique()
+                        .HasFilter("[Status] = N'Active' AND [RevokedAtUtc] IS NULL");
+
+                    b.ToTable("ClinicPatientCareGrants", (string)null);
+                });
+
             modelBuilder.Entity("DentalPractice.Domain.ClinicPatientGrant", b =>
                 {
                     b.Property<Guid>("Id")
@@ -393,6 +524,76 @@ namespace DentalPractice.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("DentistProfiles", (string)null);
+                });
+
+            modelBuilder.Entity("DentalPractice.Domain.HistoryEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ClinicId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("EffectiveAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("EnteredByPrincipalId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("EnteredByRole")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid>("PatientRegistrationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("RecordedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("Statement")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid?>("SupersedesEntryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("VerificationNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("VerificationState")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTimeOffset?>("VerifiedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("VerifiedByPrincipalId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClinicId");
+
+                    b.HasIndex("SupersedesEntryId");
+
+                    b.HasIndex("PatientRegistrationId", "RecordedAtUtc");
+
+                    b.ToTable("HistoryEntries", (string)null);
                 });
 
             modelBuilder.Entity("DentalPractice.Domain.IdempotencyRecord", b =>
@@ -511,6 +712,77 @@ namespace DentalPractice.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("PatientIdentities", (string)null);
+                });
+
+            modelBuilder.Entity("DentalPractice.Domain.PatientRegistration", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AllergyStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("AllergyStatusSource")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("AllergyStatusVerificationState")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("ChartRef")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("ClinicId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateOnly?>("DateOfBirth")
+                        .HasColumnType("date");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("OperationalPhone")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid?>("PatientIdentityId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RegisteredByPrincipalId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PatientIdentityId");
+
+                    b.HasIndex("ClinicId", "ChartRef")
+                        .IsUnique();
+
+                    b.HasIndex("ClinicId", "PatientIdentityId")
+                        .IsUnique()
+                        .HasFilter("[PatientIdentityId] IS NOT NULL");
+
+                    b.ToTable("PatientRegistrations", (string)null);
                 });
 
             modelBuilder.Entity("DentalPractice.Domain.Principal", b =>
@@ -632,6 +904,71 @@ namespace DentalPractice.Infrastructure.Migrations
                         .HasFilter("[IsActive] = 1");
 
                     b.ToTable("SlotClaims", (string)null);
+                });
+
+            modelBuilder.Entity("DentalPractice.Domain.VerificationEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid>("ActorPrincipalId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActorRole")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid?>("AllergyRecordId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ClinicId")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("HistoryEntryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("OccurredAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("PatientRegistrationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("RegistrationVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid?>("SupersedesEntryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("VerificationNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("VerificationState")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClinicId");
+
+                    b.HasIndex("PatientRegistrationId", "Id");
+
+                    b.ToTable("VerificationEvents", (string)null);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
@@ -765,6 +1102,39 @@ namespace DentalPractice.Infrastructure.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("DentalPractice.Domain.AllergyRecord", b =>
+                {
+                    b.HasOne("DentalPractice.Domain.Clinic", "Clinic")
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DentalPractice.Domain.HistoryEntry", "HistoryEntry")
+                        .WithMany()
+                        .HasForeignKey("HistoryEntryId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("DentalPractice.Domain.PatientRegistration", "PatientRegistration")
+                        .WithMany()
+                        .HasForeignKey("PatientRegistrationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DentalPractice.Domain.AllergyRecord", "SupersedesAllergyRecord")
+                        .WithMany()
+                        .HasForeignKey("SupersedesAllergyRecordId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Clinic");
+
+                    b.Navigation("HistoryEntry");
+
+                    b.Navigation("PatientRegistration");
+
+                    b.Navigation("SupersedesAllergyRecord");
+                });
+
             modelBuilder.Entity("DentalPractice.Domain.Appointment", b =>
                 {
                     b.HasOne("DentalPractice.Domain.Clinic", "Clinic")
@@ -830,6 +1200,33 @@ namespace DentalPractice.Infrastructure.Migrations
                     b.Navigation("Dentist");
                 });
 
+            modelBuilder.Entity("DentalPractice.Domain.ClinicPatientCareGrant", b =>
+                {
+                    b.HasOne("DentalPractice.Domain.Clinic", "Clinic")
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DentalPractice.Domain.DentistProfile", "DentistProfile")
+                        .WithMany()
+                        .HasForeignKey("DentistProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DentalPractice.Domain.PatientRegistration", "PatientRegistration")
+                        .WithMany()
+                        .HasForeignKey("PatientRegistrationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Clinic");
+
+                    b.Navigation("DentistProfile");
+
+                    b.Navigation("PatientRegistration");
+                });
+
             modelBuilder.Entity("DentalPractice.Domain.ClinicPatientGrant", b =>
                 {
                     b.HasOne("DentalPractice.Domain.Clinic", "Clinic")
@@ -887,6 +1284,32 @@ namespace DentalPractice.Infrastructure.Migrations
                     b.Navigation("Principal");
                 });
 
+            modelBuilder.Entity("DentalPractice.Domain.HistoryEntry", b =>
+                {
+                    b.HasOne("DentalPractice.Domain.Clinic", "Clinic")
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DentalPractice.Domain.PatientRegistration", "PatientRegistration")
+                        .WithMany()
+                        .HasForeignKey("PatientRegistrationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DentalPractice.Domain.HistoryEntry", "SupersedesEntry")
+                        .WithMany()
+                        .HasForeignKey("SupersedesEntryId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Clinic");
+
+                    b.Navigation("PatientRegistration");
+
+                    b.Navigation("SupersedesEntry");
+                });
+
             modelBuilder.Entity("DentalPractice.Domain.Membership", b =>
                 {
                     b.HasOne("DentalPractice.Domain.Clinic", "Clinic")
@@ -917,6 +1340,24 @@ namespace DentalPractice.Infrastructure.Migrations
                     b.Navigation("Principal");
                 });
 
+            modelBuilder.Entity("DentalPractice.Domain.PatientRegistration", b =>
+                {
+                    b.HasOne("DentalPractice.Domain.Clinic", "Clinic")
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DentalPractice.Domain.PatientIdentity", "PatientIdentity")
+                        .WithMany()
+                        .HasForeignKey("PatientIdentityId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Clinic");
+
+                    b.Navigation("PatientIdentity");
+                });
+
             modelBuilder.Entity("DentalPractice.Domain.SlotClaim", b =>
                 {
                     b.HasOne("DentalPractice.Domain.Appointment", "Appointment")
@@ -942,6 +1383,25 @@ namespace DentalPractice.Infrastructure.Migrations
                     b.Navigation("Clinic");
 
                     b.Navigation("Dentist");
+                });
+
+            modelBuilder.Entity("DentalPractice.Domain.VerificationEvent", b =>
+                {
+                    b.HasOne("DentalPractice.Domain.Clinic", "Clinic")
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DentalPractice.Domain.PatientRegistration", "PatientRegistration")
+                        .WithMany()
+                        .HasForeignKey("PatientRegistrationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Clinic");
+
+                    b.Navigation("PatientRegistration");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>

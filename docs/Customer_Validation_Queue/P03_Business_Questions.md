@@ -1,0 +1,10 @@
+# P03 Business Questions — Patient Chart and Allergy Provenance
+
+Phase: `P03` (`DC-009`, `DC-010`, `DC-011`)  
+Scope note: All items below apply strictly to **non-synthetic / real clinical rollout**. The synthetic-only local demonstration continues unimpeded under the documented fallbacks.
+
+| CQ-ID | Business owner | Decision required | Approved synthetic fallback | Impact | Affected capability | Classification | Disposition |
+|---|---|---|---|---|---|---|---|
+| `CQ-P03-001` | Clinical Governance / Dental Lead | Sign off on live allergy and medical-history verification rules (including whether any patient-reported allergies require mandatory chairside re-verification before treatment). | Synthetic-only fictional fixtures; informational provenance record only with explicit disclaimer and zero automated diagnosis or medication safety assurance. | Blocks live clinical reliance until clinical sign-off is recorded. | Allergy context & history verification (`DC-010`, `DC-011`) | `MANDATORY_GATE` | Open for non-synthetic rollout; synthetic demo unaffected. |
+| `CQ-P03-002` | Practice Operations / Information Governance | Confirm real-world authority for provisioning and revoking `ClinicPatientCareGrant` (`ClinicAdmin` vs clinical lead / treating dentist). | `ClinicAdmin` provisions and revokes `direct_care` `ClinicPatientCareGrant` records with zero clinical chart read access. | Determines production care-grant administration workflow and separation-of-duties policy. | Care-scoped chart access (`DC-009`) | `MANDATORY_GATE` | Open for non-synthetic rollout; synthetic demo unaffected. |
+| `CQ-P03-003` | Clinical Governance / Legal Compliance | Confirm retention, dispute-resolution, and amendment sign-off policy for `Disputed` history and allergy records. | Immutable append-only `HistoryEntries`, `AllergyRecords`, and `VerificationEvents` retained in local SQL Server without destructive edits. | Governs statutory clinical record retention and dispute escalation in production. | Append-only chart provenance (`DC-011`) | `MANDATORY_GATE` | Open for non-synthetic rollout; synthetic demo unaffected. |

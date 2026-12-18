@@ -123,6 +123,7 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddScoped<IAuditWriter, SqlAuditWriter>();
 builder.Services.AddScoped<IScopeAuthorizationService, SqlScopeAuthorizationService>();
 builder.Services.AddScoped<ISchedulingService, SqlSchedulingService>();
+builder.Services.AddScoped<IClinicalChartService, SqlClinicalChartService>();
 builder.Services.AddScoped<SyntheticSeeder>();
 
 var app = builder.Build();
@@ -169,6 +170,7 @@ app.MapAuditEndpoints();
 app.MapPublicDiscoveryEndpoints();
 app.MapAppointmentEndpoints();
 app.MapReceptionEndpoints();
+app.MapClinicalChartEndpoints();
 
 app.Run();
 

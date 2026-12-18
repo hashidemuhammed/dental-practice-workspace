@@ -55,7 +55,14 @@ const ALLOWED_PROXY_PATTERNS: readonly RegExp[] = [
   /^appointments\/[0-9a-fA-F-]+$/,
   /^appointments\/[0-9a-fA-F-]+\/(reschedule|cancel|check-in)$/,
   /^reception\/queue$/,
-  /^reception\/patients$/
+  /^reception\/patients$/,
+  /^clinics\/\d+\/care-grants$/,
+  /^clinics\/\d+\/care-grants\/[0-9a-fA-F-]+\/revoke$/,
+  /^clinic-patients$/,
+  /^clinic-patients\/[0-9a-fA-F-]+\/(demographics|chart)$/,
+  /^patient\/registrations$/,
+  /^patient\/history-reports$/,
+  /^chart\/[0-9a-fA-F-]+\/(verify|history)$/
 ];
 
 const PUBLIC_GET_PATTERNS: readonly RegExp[] = [

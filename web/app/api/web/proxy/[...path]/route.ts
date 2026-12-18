@@ -56,6 +56,11 @@ async function handleProxy(request: NextRequest, context: RouteContext) {
     headers.set("Idempotency-Key", idempotencyKey);
   }
 
+  const accessPurpose = request.headers.get("x-access-purpose");
+  if (accessPurpose) {
+    headers.set("X-Access-Purpose", accessPurpose);
+  }
+
   const bodyText = STATE_CHANGING_METHODS.has(request.method) ? await request.text() : undefined;
 
   try {
