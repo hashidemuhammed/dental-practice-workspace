@@ -9,14 +9,14 @@
 
 ## Validation Summary
 
-\vert{} Check \vert{} Status \vert{} Evidence \vert{}
+| Check | Status | Evidence |
 |---|---|---|
-\vert{} NuGet vulnerabilities \vert{} PASS \vert{} 0 vulnerable packages across all 5 projects (`[EXIT=0]`, `validation-results.log`) \vert{}
+| NuGet vulnerabilities | PASS | 0 vulnerable packages across all 5 projects (`[EXIT=0]`, `validation-results.log`) |
 | Release build | PASS | `Build succeeded.` (`0 Warning(s)`, `0 Error(s)`, `[EXIT=0]`, `validation-results.log`) |
 | Real-SQL automated tests | PASS | `Passed!  - Failed:     0, Passed:    27, Skipped:     0, Total:    27, Duration: 16 s - DentalPractice.Tests.dll (net10.0)` (`[EXIT=0]`, `validation-results.log`) |
-\vert{} P03 chart & hardening tests \vert{} PASS \vert{} Covered in the 27 passing real-SQL tests (`Phase3ClinicalChartTests.cs`, `Phase3EntryHardeningTests.cs`) \vert{}
+| P03 chart & hardening tests | PASS | Covered in the 27 passing real-SQL tests (`Phase3ClinicalChartTests.cs`, `Phase3EntryHardeningTests.cs`) |
 | Frontend typecheck & build | PASS | `npm run typecheck` (`[EXIT=0]`) and `npm run build` (`Compiled successfully in 592ms`, `Finished TypeScript in 3.0s`, `[EXIT=0]`) |
-\vert{} Privacy & secret scan \vert{} PASS \vert{} `LIVE_HITS=0` for `SyntheticFallbackSigningKey`; `web/app/components` roster/reception/admin static scan clean (disclaimer text only); proxy `route.ts` forwards `Authorization` and `X-Access-Purpose` server-side \vert{}
+| Privacy & secret scan | PASS | `LIVE_HITS=0` for `SyntheticFallbackSigningKey`; `web/app/components` roster/reception/admin static scan clean (disclaimer text only); proxy `route.ts` forwards `Authorization` and `X-Access-Purpose` server-side |
 | `P03-U01` Interactive browser UI | NOT_RUN | Browser screenshots not captured before teardown (`docs/evidence/p03/screenshots/` empty) |
 
 ## Docker Compose Runtime & Outage Recovery
