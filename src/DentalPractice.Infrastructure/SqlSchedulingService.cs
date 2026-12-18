@@ -1,6 +1,8 @@
 using System.Data;
 using System.Globalization;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using DentalPractice.Application;
 using DentalPractice.Domain;
@@ -193,6 +195,14 @@ public sealed class SqlSchedulingService(
             return ErrorResult(401, "unauthorized");
 
         var callerPrincipalId = scope.Principal.Id;
+        var actorKey = BuildActorKey(callerPrincipalId);
+        const string operation = "BookAppointment";
+        var requestHash = ComputeBookRequestHash(request);
+
+        var fastIdem = await FindIdempotencyRecordAsync(actorKey, operation, idempotencyKey, cancellationToken);
+        if (fastIdem is not null)
+            return await TryReplayIdempotencyAsync(scope, fastIdem, IdempotencyOperationKind.Book, requestHash, correlationId, cancellationToken);
+
         var isReceptionist = HasActiveCapability(scope, request.ClinicId, ClinicCapability.Receptionist);
 
         Guid patientIdentityId;
@@ -226,31 +236,12 @@ public sealed class SqlSchedulingService(
 
             patientIdentityId = scope.PatientIdentity.PatientIdentityId;
 
-            var hasRevokedGrantOnly = await dbContext.ClinicPatientGrants
-                .AsNoTracking()
-                .AnyAsync(g => g.ClinicId == request.ClinicId
-                    && g.PatientIdentityId == patientIdentityId
-                    && (g.Status != ClinicPatientGrantStatus.Active || g.RevokedAtUtc != null), cancellationToken)
-                && !await dbContext.ClinicPatientGrants
-                    .AsNoTracking()
-                    .AnyAsync(g => g.ClinicId == request.ClinicId
-                        && g.PatientIdentityId == patientIdentityId
-                        && g.Status == ClinicPatientGrantStatus.Active
-                        && g.RevokedAtUtc == null, cancellationToken);
-
-            if (hasRevokedGrantOnly)
+            if (await HasRevokedGrantOnlyAsync(request.ClinicId, patientIdentityId, cancellationToken))
             {
                 await WriteDeniedAuditAsync(request.ClinicId, callerPrincipalId, "AppointmentBook", "ClinicPatientGrant", patientIdentityId.ToString(), "Clinic patient grant revoked", correlationId, cancellationToken);
                 return ErrorResult(403, "forbidden");
             }
         }
-
-        var actorKey = BuildActorKey(callerPrincipalId);
-        const string operation = "BookAppointment";
-
-        var fastIdem = await FindIdempotencyRecordAsync(actorKey, operation, idempotencyKey, cancellationToken);
-        if (fastIdem is not null)
-            return ReplayResult(fastIdem);
 
         try
         {
@@ -262,7 +253,7 @@ public sealed class SqlSchedulingService(
             if (existingIdem is not null)
             {
                 await transaction.RollbackAsync(cancellationToken);
-                return ReplayResult(existingIdem);
+                return await TryReplayIdempotencyAsync(scope, existingIdem, IdempotencyOperationKind.Book, requestHash, correlationId, cancellationToken);
             }
 
             var clinic = await dbContext.Clinics
@@ -309,22 +300,19 @@ public sealed class SqlSchedulingService(
 
             var utcNow = DateTimeOffset.UtcNow;
 
-            if (!isReceptionist)
-            {
-                var hasGrant = await dbContext.ClinicPatientGrants
-                    .AnyAsync(g => g.ClinicId == request.ClinicId && g.PatientIdentityId == patientIdentityId, cancellationToken);
+            var hasGrant = await dbContext.ClinicPatientGrants
+                .AnyAsync(g => g.ClinicId == request.ClinicId && g.PatientIdentityId == patientIdentityId, cancellationToken);
 
-                if (!hasGrant)
+            if (!hasGrant)
+            {
+                dbContext.ClinicPatientGrants.Add(new ClinicPatientGrant
                 {
-                    dbContext.ClinicPatientGrants.Add(new ClinicPatientGrant
-                    {
-                        Id = Guid.NewGuid(),
-                        ClinicId = request.ClinicId,
-                        PatientIdentityId = patientIdentityId,
-                        Status = ClinicPatientGrantStatus.Active,
-                        GrantedAtUtc = utcNow
-                    });
-                }
+                    Id = Guid.NewGuid(),
+                    ClinicId = request.ClinicId,
+                    PatientIdentityId = patientIdentityId,
+                    Status = ClinicPatientGrantStatus.Active,
+                    GrantedAtUtc = utcNow
+                });
             }
 
             var appointment = new Appointment
@@ -383,6 +371,7 @@ public sealed class SqlSchedulingService(
                 ActorKey = actorKey,
                 Operation = operation,
                 IdempotencyKey = idempotencyKey.Trim(),
+                RequestHash = requestHash,
                 ResourceId = appointment.Id.ToString(),
                 ResponseStatusCode = 201,
                 ResponseBodyJson = jsonBody,
@@ -413,6 +402,11 @@ public sealed class SqlSchedulingService(
         }
         catch (DbUpdateException ex) when (IsConflictDbException(ex))
         {
+            dbContext.ChangeTracker.Clear();
+            var raceIdem = await FindIdempotencyRecordAsync(actorKey, operation, idempotencyKey, cancellationToken);
+            if (raceIdem is not null)
+                return await TryReplayIdempotencyAsync(scope, raceIdem, IdempotencyOperationKind.Book, requestHash, correlationId, cancellationToken);
+
             return ErrorResult(409, "slot_already_claimed");
         }
         catch (SqlException ex) when (IsConflictSqlNumber(ex.Number))
@@ -440,6 +434,13 @@ public sealed class SqlSchedulingService(
             return ErrorResult(401, "unauthorized");
 
         var callerPrincipalId = scope.Principal.Id;
+        var actorKey = BuildActorKey(callerPrincipalId);
+        var operation = $"RescheduleAppointment:{appointmentId:N}";
+        var requestHash = ComputeRescheduleRequestHash(appointmentId, request);
+
+        var fastIdem = await FindIdempotencyRecordAsync(actorKey, operation, idempotencyKey, cancellationToken);
+        if (fastIdem is not null)
+            return await TryReplayIdempotencyAsync(scope, fastIdem, IdempotencyOperationKind.Reschedule, requestHash, correlationId, cancellationToken);
 
         var precheck = await dbContext.Appointments
             .AsNoTracking()
@@ -453,13 +454,14 @@ public sealed class SqlSchedulingService(
             return ErrorResult(404, "not_found");
         }
 
-        var targetDentistId = request.DentistId ?? precheck.DentistId;
-        var actorKey = BuildActorKey(callerPrincipalId);
-        var operation = $"RescheduleAppointment:{appointmentId:N}";
+        if (!HasActiveCapability(scope, precheck.ClinicId, ClinicCapability.Receptionist)
+            && await HasRevokedGrantOnlyAsync(precheck.ClinicId, precheck.PatientIdentityId, cancellationToken))
+        {
+            await WriteDeniedAuditAsync(precheck.ClinicId, callerPrincipalId, "AppointmentReschedule", "ClinicPatientGrant", precheck.PatientIdentityId.ToString(), "Clinic patient grant revoked", correlationId, cancellationToken);
+            return ErrorResult(403, "forbidden");
+        }
 
-        var fastIdem = await FindIdempotencyRecordAsync(actorKey, operation, idempotencyKey, cancellationToken);
-        if (fastIdem is not null)
-            return ReplayResult(fastIdem);
+        var targetDentistId = request.DentistId ?? precheck.DentistId;
 
         try
         {
@@ -474,7 +476,7 @@ public sealed class SqlSchedulingService(
             if (existingIdem is not null)
             {
                 await transaction.RollbackAsync(cancellationToken);
-                return ReplayResult(existingIdem);
+                return await TryReplayIdempotencyAsync(scope, existingIdem, IdempotencyOperationKind.Reschedule, requestHash, correlationId, cancellationToken);
             }
 
             var appointment = await dbContext.Appointments
@@ -612,6 +614,7 @@ public sealed class SqlSchedulingService(
                 ActorKey = actorKey,
                 Operation = operation,
                 IdempotencyKey = idempotencyKey.Trim(),
+                RequestHash = requestHash,
                 ResourceId = appointment.Id.ToString(),
                 ResponseStatusCode = 200,
                 ResponseBodyJson = jsonBody,
@@ -642,6 +645,11 @@ public sealed class SqlSchedulingService(
         }
         catch (DbUpdateException ex) when (IsConflictDbException(ex))
         {
+            dbContext.ChangeTracker.Clear();
+            var raceIdem = await FindIdempotencyRecordAsync(actorKey, operation, idempotencyKey, cancellationToken);
+            if (raceIdem is not null)
+                return await TryReplayIdempotencyAsync(scope, raceIdem, IdempotencyOperationKind.Reschedule, requestHash, correlationId, cancellationToken);
+
             return ErrorResult(409, "slot_already_claimed");
         }
         catch (SqlException ex) when (IsConflictSqlNumber(ex.Number))
@@ -669,6 +677,13 @@ public sealed class SqlSchedulingService(
             return ErrorResult(401, "unauthorized");
 
         var callerPrincipalId = scope.Principal.Id;
+        var actorKey = BuildActorKey(callerPrincipalId);
+        var operation = $"CancelAppointment:{appointmentId:N}";
+        var requestHash = ComputeCancelRequestHash(appointmentId, request);
+
+        var fastIdem = await FindIdempotencyRecordAsync(actorKey, operation, idempotencyKey, cancellationToken);
+        if (fastIdem is not null)
+            return await TryReplayIdempotencyAsync(scope, fastIdem, IdempotencyOperationKind.Cancel, requestHash, correlationId, cancellationToken);
 
         var precheck = await dbContext.Appointments
             .AsNoTracking()
@@ -682,12 +697,12 @@ public sealed class SqlSchedulingService(
             return ErrorResult(404, "not_found");
         }
 
-        var actorKey = BuildActorKey(callerPrincipalId);
-        var operation = $"CancelAppointment:{appointmentId:N}";
-
-        var fastIdem = await FindIdempotencyRecordAsync(actorKey, operation, idempotencyKey, cancellationToken);
-        if (fastIdem is not null)
-            return ReplayResult(fastIdem);
+        if (!HasActiveCapability(scope, precheck.ClinicId, ClinicCapability.Receptionist)
+            && await HasRevokedGrantOnlyAsync(precheck.ClinicId, precheck.PatientIdentityId, cancellationToken))
+        {
+            await WriteDeniedAuditAsync(precheck.ClinicId, callerPrincipalId, "AppointmentCancel", "ClinicPatientGrant", precheck.PatientIdentityId.ToString(), "Clinic patient grant revoked", correlationId, cancellationToken);
+            return ErrorResult(403, "forbidden");
+        }
 
         try
         {
@@ -699,7 +714,7 @@ public sealed class SqlSchedulingService(
         if (existingIdem is not null)
         {
             await transaction.RollbackAsync(cancellationToken);
-            return ReplayResult(existingIdem);
+            return await TryReplayIdempotencyAsync(scope, existingIdem, IdempotencyOperationKind.Cancel, requestHash, correlationId, cancellationToken);
         }
 
         var appointment = await dbContext.Appointments
@@ -771,6 +786,7 @@ public sealed class SqlSchedulingService(
             ActorKey = actorKey,
             Operation = operation,
             IdempotencyKey = idempotencyKey.Trim(),
+            RequestHash = requestHash,
             ResourceId = appointment.Id.ToString(),
             ResponseStatusCode = 200,
             ResponseBodyJson = jsonBody,
@@ -801,6 +817,11 @@ public sealed class SqlSchedulingService(
         }
         catch (DbUpdateException ex) when (IsConflictDbException(ex))
         {
+            dbContext.ChangeTracker.Clear();
+            var raceIdem = await FindIdempotencyRecordAsync(actorKey, operation, idempotencyKey, cancellationToken);
+            if (raceIdem is not null)
+                return await TryReplayIdempotencyAsync(scope, raceIdem, IdempotencyOperationKind.Cancel, requestHash, correlationId, cancellationToken);
+
             return ErrorResult(409, "version_conflict");
         }
         catch (SqlException ex) when (IsConflictSqlNumber(ex.Number))
@@ -828,6 +849,13 @@ public sealed class SqlSchedulingService(
             return ErrorResult(401, "unauthorized");
 
         var callerPrincipalId = scope.Principal.Id;
+        var actorKey = BuildActorKey(callerPrincipalId);
+        var operation = $"CheckInAppointment:{appointmentId:N}";
+        var requestHash = ComputeCheckInRequestHash(appointmentId, request);
+
+        var fastIdem = await FindIdempotencyRecordAsync(actorKey, operation, idempotencyKey, cancellationToken);
+        if (fastIdem is not null)
+            return await TryReplayIdempotencyAsync(scope, fastIdem, IdempotencyOperationKind.CheckIn, requestHash, correlationId, cancellationToken);
 
         var precheck = await dbContext.Appointments
             .AsNoTracking()
@@ -841,13 +869,6 @@ public sealed class SqlSchedulingService(
             return ErrorResult(404, "not_found");
         }
 
-        var actorKey = BuildActorKey(callerPrincipalId);
-        var operation = $"CheckInAppointment:{appointmentId:N}";
-
-        var fastIdem = await FindIdempotencyRecordAsync(actorKey, operation, idempotencyKey, cancellationToken);
-        if (fastIdem is not null)
-            return ReplayResult(fastIdem);
-
         try
         {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
@@ -858,7 +879,7 @@ public sealed class SqlSchedulingService(
         if (existingIdem is not null)
         {
             await transaction.RollbackAsync(cancellationToken);
-            return ReplayResult(existingIdem);
+            return await TryReplayIdempotencyAsync(scope, existingIdem, IdempotencyOperationKind.CheckIn, requestHash, correlationId, cancellationToken);
         }
 
         var appointment = await dbContext.Appointments
@@ -918,6 +939,7 @@ public sealed class SqlSchedulingService(
             ActorKey = actorKey,
             Operation = operation,
             IdempotencyKey = idempotencyKey.Trim(),
+            RequestHash = requestHash,
             ResourceId = appointment.Id.ToString(),
             ResponseStatusCode = 200,
             ResponseBodyJson = jsonBody,
@@ -948,6 +970,11 @@ public sealed class SqlSchedulingService(
         }
         catch (DbUpdateException ex) when (IsConflictDbException(ex))
         {
+            dbContext.ChangeTracker.Clear();
+            var raceIdem = await FindIdempotencyRecordAsync(actorKey, operation, idempotencyKey, cancellationToken);
+            if (raceIdem is not null)
+                return await TryReplayIdempotencyAsync(scope, raceIdem, IdempotencyOperationKind.CheckIn, requestHash, correlationId, cancellationToken);
+
             return ErrorResult(409, "version_conflict");
         }
         catch (SqlException ex) when (IsConflictSqlNumber(ex.Number))
@@ -1240,6 +1267,148 @@ public sealed class SqlSchedulingService(
         return await dbContext.IdempotencyRecords
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.ActorKey == actorKey && r.Operation == operation && r.IdempotencyKey == key, cancellationToken);
+    }
+
+    private async Task<SchedulingOperationResult> TryReplayIdempotencyAsync(
+        ScopeResolutionResult scope,
+        IdempotencyRecord record,
+        IdempotencyOperationKind operationKind,
+        string requestHash,
+        string correlationId,
+        CancellationToken cancellationToken)
+    {
+        var callerPrincipalId = scope.Principal!.Id;
+
+        if (!Guid.TryParse(record.ResourceId, out var appointmentId))
+        {
+            await WriteDeniedAuditAsync(null, callerPrincipalId, "IdempotencyReplay", "Appointment", record.ResourceId, "Invalid stored idempotency resource id", correlationId, cancellationToken);
+            return ErrorResult(404, "not_found");
+        }
+
+        var storedAppointment = await dbContext.Appointments
+            .AsNoTracking()
+            .Where(a => a.Id == appointmentId)
+            .Select(a => new { a.Id, a.ClinicId, a.PatientIdentityId })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (storedAppointment is null)
+        {
+            await WriteDeniedAuditAsync(null, callerPrincipalId, "IdempotencyReplay", "Appointment", appointmentId.ToString(), "Stored appointment missing on replay", correlationId, cancellationToken);
+            return ErrorResult(404, "not_found");
+        }
+
+        var isClinicReceptionist = HasActiveCapability(scope, storedAppointment.ClinicId, ClinicCapability.Receptionist);
+        if (operationKind == IdempotencyOperationKind.CheckIn)
+        {
+            if (!isClinicReceptionist)
+            {
+                await WriteDeniedAuditAsync(storedAppointment.ClinicId, callerPrincipalId, "IdempotencyReplay", "Appointment", appointmentId.ToString(), "Caller lacks active Receptionist capability on replay", correlationId, cancellationToken);
+                return ErrorResult(404, "not_found");
+            }
+        }
+        else if (!isClinicReceptionist)
+        {
+            if (scope.PatientIdentity is null || scope.PatientIdentity.PatientIdentityId != storedAppointment.PatientIdentityId)
+            {
+                await WriteDeniedAuditAsync(storedAppointment.ClinicId, callerPrincipalId, "IdempotencyReplay", "Appointment", appointmentId.ToString(), "Caller lacks authorization over stored appointment on replay", correlationId, cancellationToken);
+                return ErrorResult(404, "not_found");
+            }
+
+            if (!await HasActivePatientGrantAsync(storedAppointment.ClinicId, storedAppointment.PatientIdentityId, cancellationToken))
+            {
+                await WriteDeniedAuditAsync(storedAppointment.ClinicId, callerPrincipalId, "IdempotencyReplay", "ClinicPatientGrant", storedAppointment.PatientIdentityId.ToString(), "Clinic patient grant missing or revoked on replay", correlationId, cancellationToken);
+                return ErrorResult(403, "forbidden");
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(record.RequestHash)
+            || record.RequestHash.Length != requestHash.Length
+            || !CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(record.RequestHash),
+                Encoding.UTF8.GetBytes(requestHash)))
+        {
+            await WriteDeniedAuditAsync(storedAppointment.ClinicId, callerPrincipalId, "IdempotencyReplay", "IdempotencyRecord", record.Id.ToString(), "Idempotency request payload hash mismatch", correlationId, cancellationToken);
+            return ErrorResult(409, "idempotency_payload_mismatch");
+        }
+
+        return ReplayResult(record);
+    }
+
+    private Task<bool> HasActivePatientGrantAsync(
+        int clinicId,
+        Guid patientIdentityId,
+        CancellationToken cancellationToken) =>
+        dbContext.ClinicPatientGrants
+            .AsNoTracking()
+            .AnyAsync(g => g.ClinicId == clinicId
+                && g.PatientIdentityId == patientIdentityId
+                && g.Status == ClinicPatientGrantStatus.Active
+                && g.RevokedAtUtc == null
+                && g.Clinic!.IsActive, cancellationToken);
+
+    private async Task<bool> HasRevokedGrantOnlyAsync(
+        int clinicId,
+        Guid patientIdentityId,
+        CancellationToken cancellationToken)
+    {
+        var hasRevoked = await dbContext.ClinicPatientGrants
+            .AsNoTracking()
+            .AnyAsync(g => g.ClinicId == clinicId
+                && g.PatientIdentityId == patientIdentityId
+                && (g.Status != ClinicPatientGrantStatus.Active || g.RevokedAtUtc != null), cancellationToken);
+
+        if (!hasRevoked)
+            return false;
+
+        return !await HasActivePatientGrantAsync(clinicId, patientIdentityId, cancellationToken);
+    }
+
+    private static string ComputeBookRequestHash(BookAppointmentRequest request) =>
+        ComputeCanonicalRequestHash(
+            "BookAppointment",
+            request.ClinicId.ToString(CultureInfo.InvariantCulture),
+            request.DentistId.ToString("N"),
+            request.StartUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+            request.EndUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+            request.PatientIdentityId?.ToString("N"),
+            NormalizeReasonCode(request.ReasonCode));
+
+    private static string ComputeRescheduleRequestHash(Guid appointmentId, RescheduleAppointmentRequest request) =>
+        ComputeCanonicalRequestHash(
+            "RescheduleAppointment",
+            appointmentId.ToString("N"),
+            request.ExpectedVersion.ToString(CultureInfo.InvariantCulture),
+            request.DentistId?.ToString("N"),
+            request.StartUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+            request.EndUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
+            NormalizeReasonCode(request.ReasonCode));
+
+    private static string ComputeCancelRequestHash(Guid appointmentId, CancelAppointmentRequest request) =>
+        ComputeCanonicalRequestHash(
+            "CancelAppointment",
+            appointmentId.ToString("N"),
+            request.ExpectedVersion.ToString(CultureInfo.InvariantCulture),
+            NormalizeReasonCode(request.ReasonCode));
+
+    private static string ComputeCheckInRequestHash(Guid appointmentId, CheckInAppointmentRequest request) =>
+        ComputeCanonicalRequestHash(
+            "CheckInAppointment",
+            appointmentId.ToString("N"),
+            request.ExpectedVersion.ToString(CultureInfo.InvariantCulture));
+
+    private static string ComputeCanonicalRequestHash(params string?[] parts)
+    {
+        var canonical = JsonSerializer.Serialize(parts);
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes(canonical));
+        return Convert.ToHexStringLower(digest);
+    }
+
+    private enum IdempotencyOperationKind
+    {
+        Book,
+        Reschedule,
+        Cancel,
+        CheckIn
     }
 
     private async Task AcquireAppLockAsync(

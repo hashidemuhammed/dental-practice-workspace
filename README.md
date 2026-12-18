@@ -4,7 +4,7 @@ This starter builds a local synthetic workspace, modular .NET 10 API, and SQL Se
 
 ## Local Compose
 
-Use an approved SQL Server-compatible Docker host. From the extracted archive, verify SOURCE_MANIFEST.sha256, copy .env.example to .env, and set MSSQL_SA_PASSWORD to a strong local synthetic password without semicolons or whitespace. The demo API uses the internal synthetic database credential and a development-only certificate setting; deployment must use separately approved least-privilege credentials and service validation.
+Use an approved SQL Server-compatible Docker host. From the extracted archive, verify SOURCE_MANIFEST.sha256, copy .env.example to .env, set MSSQL_SA_PASSWORD to a strong local synthetic password without semicolons or whitespace, and set `JWT_SIGNING_KEY` to a locally generated secret of at least 32 bytes (for example in PowerShell: `[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`). The demo API uses the internal synthetic database credential and a development-only certificate setting; deployment must use separately approved least-privilege credentials and service validation.
 
 ```sh
 sha256sum -c SOURCE_MANIFEST.sha256

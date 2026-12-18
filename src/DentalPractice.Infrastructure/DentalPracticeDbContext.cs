@@ -268,6 +268,7 @@ public sealed class DentalPracticeDbContext(DbContextOptions<DentalPracticeDbCon
             entity.Property(x => x.ActorKey).HasMaxLength(128).IsRequired();
             entity.Property(x => x.Operation).HasMaxLength(64).IsRequired();
             entity.Property(x => x.IdempotencyKey).HasMaxLength(128).IsRequired();
+            entity.Property(x => x.RequestHash).HasMaxLength(64);
             entity.Property(x => x.ResourceId).HasMaxLength(128).IsRequired();
             entity.Property(x => x.ResponseBodyJson).IsRequired();
             entity.HasIndex(x => new { x.ActorKey, x.Operation, x.IdempotencyKey }).IsUnique();

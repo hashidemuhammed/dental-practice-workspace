@@ -11,14 +11,13 @@ public sealed class JwtOptions
 {
     public const string DefaultIssuer = "DentalPractice.Demo";
     public const string DefaultAudience = "DentalPractice.Workspace";
-    public const string SyntheticFallbackSigningKey = "DentalPractice-SyntheticOnly-DevSigningKey-2026-32BytesMin!";
 
     public string Issuer { get; set; } = DefaultIssuer;
     public string Audience { get; set; } = DefaultAudience;
     public string SigningKey { get; set; } = string.Empty;
     public int LifetimeMinutes { get; set; } = 15;
 
-    public SymmetricSecurityKey ResolveSecurityKey(string dentalMode)
+    public SymmetricSecurityKey ResolveSecurityKey()
     {
         var keyMaterial = !string.IsNullOrWhiteSpace(SigningKey)
             ? SigningKey
@@ -26,23 +25,24 @@ public sealed class JwtOptions
 
         if (string.IsNullOrWhiteSpace(keyMaterial))
         {
-            if (!string.Equals(dentalMode, "synthetic-only", StringComparison.Ordinal))
-                throw new InvalidOperationException("JWT signing key must be configured outside synthetic-only mode.");
+            throw new InvalidOperationException(
+                "JWT signing key is not configured. Set Jwt:SigningKey or JWT_SIGNING_KEY (minimum 32 UTF-8 bytes).");
+        }
 
-            keyMaterial = SyntheticFallbackSigningKey;
+        if (Encoding.UTF8.GetByteCount(keyMaterial) < 32)
+        {
+            throw new InvalidOperationException(
+                "JWT signing key must be at least 32 UTF-8 bytes for HS256.");
         }
 
         var keyBytes = Encoding.UTF8.GetBytes(keyMaterial);
-        if (keyBytes.Length < 32)
-            throw new InvalidOperationException("JWT signing key must be at least 32 bytes for HS256.");
-
         return new SymmetricSecurityKey(keyBytes);
     }
 }
 
-public sealed class JwtTokenService(JwtOptions options, string dentalMode) : ITokenService
+public sealed class JwtTokenService(JwtOptions options) : ITokenService
 {
-    private readonly SymmetricSecurityKey _signingKey = options.ResolveSecurityKey(dentalMode);
+    private readonly SymmetricSecurityKey _signingKey = options.ResolveSecurityKey();
 
     public TokenResult IssueToken(Principal principal)
     {

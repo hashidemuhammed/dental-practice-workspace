@@ -59,9 +59,9 @@ if (string.IsNullOrWhiteSpace(jwtOptions.Issuer))
 if (string.IsNullOrWhiteSpace(jwtOptions.Audience))
     jwtOptions.Audience = JwtOptions.DefaultAudience;
 
-var signingKey = jwtOptions.ResolveSecurityKey(mode);
+var signingKey = jwtOptions.ResolveSecurityKey();
 builder.Services.AddSingleton(jwtOptions);
-builder.Services.AddSingleton<ITokenService>(_ => new JwtTokenService(jwtOptions, mode));
+builder.Services.AddSingleton<ITokenService>(_ => new JwtTokenService(jwtOptions));
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
