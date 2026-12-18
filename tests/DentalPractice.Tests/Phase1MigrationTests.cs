@@ -31,13 +31,16 @@ public sealed class Phase1MigrationTests
                 await seeder.SeedAsync(CancellationToken.None);
 
                 var applied = (await db.Database.GetAppliedMigrationsAsync()).ToList();
-                Assert.Single(applied);
-                Assert.Contains("InitialPhase1Schema", applied[0]);
+                Assert.Equal(2, applied.Count);
+                Assert.Contains(applied, m => m.Contains("InitialPhase1Schema", StringComparison.Ordinal));
+                Assert.Contains(applied, m => m.Contains("AddPhase2SchedulingAndDiscovery", StringComparison.Ordinal));
 
                 var clinics = await db.Clinics.OrderBy(c => c.Id).ToListAsync();
                 Assert.Equal(2, clinics.Count);
                 Assert.Equal((1, "CLINIC-A", "Synthetic clinic A"), (clinics[0].Id, clinics[0].Code, clinics[0].Name));
                 Assert.Equal((2, "CLINIC-B", "Synthetic clinic B"), (clinics[1].Id, clinics[1].Code, clinics[1].Name));
+                Assert.NotEqual(0, clinics[0].Latitude);
+                Assert.NotEqual(0, clinics[1].Latitude);
             }
 
             var foundation = await new SqlFoundationReader(connStr).ReadAsync(CancellationToken.None);
@@ -94,13 +97,16 @@ public sealed class Phase1MigrationTests
                 await seeder.SeedAsync(CancellationToken.None);
 
                 var applied = (await db.Database.GetAppliedMigrationsAsync()).ToList();
-                Assert.Single(applied);
-                Assert.Contains("InitialPhase1Schema", applied[0]);
+                Assert.Equal(2, applied.Count);
+                Assert.Contains(applied, m => m.Contains("InitialPhase1Schema", StringComparison.Ordinal));
+                Assert.Contains(applied, m => m.Contains("AddPhase2SchedulingAndDiscovery", StringComparison.Ordinal));
 
                 var clinics = await db.Clinics.OrderBy(c => c.Id).ToListAsync();
                 Assert.Equal(2, clinics.Count);
                 Assert.Equal("Synthetic clinic A", clinics[0].Name);
                 Assert.Equal("Synthetic clinic B", clinics[1].Name);
+                Assert.NotEqual(0, clinics[0].Latitude);
+                Assert.NotEqual(0, clinics[1].Latitude);
             }
 
             var foundation = await new SqlFoundationReader(connStr).ReadAsync(CancellationToken.None);

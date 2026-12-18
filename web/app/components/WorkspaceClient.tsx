@@ -2,10 +2,19 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CSRF_HEADER_VALUE } from "../../lib/api-config";
-import type { ActiveMembership, ActivePatientGrant, SessionPayload, StaffMember } from "../../lib/types";
+import type {
+  ActiveMembership,
+  AvailableSlot,
+  PublicClinicProjection,
+  SessionPayload,
+  StaffMember
+} from "../../lib/types";
 import { AuditLogPanel } from "./AuditLogPanel";
 import { AuthViews } from "./AuthViews";
 import { ClinicAdminPanel } from "./ClinicAdminPanel";
+import { PatientWorkspacePanel, type PreselectedSlot } from "./PatientWorkspacePanel";
+import { PublicDiscoveryPanel } from "./PublicDiscoveryPanel";
+import { ReceptionWorkspacePanel } from "./ReceptionWorkspacePanel";
 
 type WorkspaceScopeOption =
   | {
@@ -29,9 +38,14 @@ type WorkspaceScopeOption =
 type WorkspaceClientProps = {
   initialSession: SessionPayload | null;
   initialSessionExpired: boolean;
+  initialPublicClinics: PublicClinicProjection[];
 };
 
-export function WorkspaceClient({ initialSession, initialSessionExpired }: WorkspaceClientProps) {
+export function WorkspaceClient({
+  initialSession,
+  initialSessionExpired,
+  initialPublicClinics
+}: WorkspaceClientProps) {
   const [session, setSession] = useState<SessionPayload | null>(initialSession);
   const [sessionExpiredBanner, setSessionExpiredBanner] = useState(initialSessionExpired);
   const [selectedScopeKey, setSelectedScopeKey] = useState<string>("");
@@ -39,9 +53,9 @@ export function WorkspaceClient({ initialSession, initialSessionExpired }: Works
   const [staffLoading, setStaffLoading] = useState(false);
   const [auditRefreshSignal, setAuditRefreshSignal] = useState(0);
   const [clinicalStatus, setClinicalStatus] = useState<string | null>(null);
-  const [patientAccessStatus, setPatientAccessStatus] = useState<string | null>(null);
   const [accessDenied, setAccessDenied] = useState<{ status: number; message: string } | null>(null);
   const [refreshingSession, setRefreshingSession] = useState(false);
+  const [preselectedSlot, setPreselectedSlot] = useState<PreselectedSlot | null>(null);
 
   const scopeOptions: WorkspaceScopeOption[] = useMemo(() => {
     if (!session) return [];
@@ -55,8 +69,8 @@ export function WorkspaceClient({ initialSession, initialSessionExpired }: Works
       capability: m.capability,
       label:
         m.capability === "PlatformReviewer"
-          ? `PlatformReviewer · Redacted Audit Scope`
-          : `${m.clinicName} (${m.clinicCode}) · ${m.capability}`
+          ? "PlatformReviewer | Redacted Audit Scope"
+          : `${m.clinicName} (${m.clinicCode}) | ${m.capability}`
     }));
 
     if (session.patientIdentity) {
@@ -68,7 +82,7 @@ export function WorkspaceClient({ initialSession, initialSessionExpired }: Works
             clinicId: grant.clinicId,
             clinicCode: grant.clinicCode,
             clinicName: grant.clinicName,
-            label: `${grant.clinicName} (${grant.clinicCode}) · Patient Grant`
+            label: `${grant.clinicName} (${grant.clinicCode}) | Patient Grant`
           });
         }
       } else if (options.length === 0) {
@@ -78,7 +92,7 @@ export function WorkspaceClient({ initialSession, initialSessionExpired }: Works
           clinicId: null,
           clinicCode: "SELF",
           clinicName: "No clinic grants",
-          label: "PatientIdentity · Self-registered (No clinic grants)"
+          label: "PatientIdentity | Self-registered (No clinic grants)"
         });
       }
     }
@@ -153,7 +167,6 @@ export function WorkspaceClient({ initialSession, initialSessionExpired }: Works
 
   useEffect(() => {
     setClinicalStatus(null);
-    setPatientAccessStatus(null);
 
     if (
       activeScope &&
@@ -177,6 +190,7 @@ export function WorkspaceClient({ initialSession, initialSessionExpired }: Works
     setStaff([]);
     setAccessDenied(null);
     setSessionExpiredBanner(false);
+    setPreselectedSlot(null);
   }
 
   async function handleVerifyClinicalScope(clinicId: number) {
@@ -193,227 +207,189 @@ export function WorkspaceClient({ initialSession, initialSessionExpired }: Works
     }
   }
 
-  async function handleVerifyPatientGrant(grant: ActivePatientGrant) {
-    setPatientAccessStatus(null);
-    const response = await fetch(`/api/web/proxy/clinics/${grant.clinicId}/patient-access`, {
-      cache: "no-store"
+  function handleSelectSlotFromDiscovery(
+    clinic: PublicClinicProjection,
+    date: string,
+    slot: AvailableSlot
+  ) {
+    setPreselectedSlot({
+      clinicId: clinic.id,
+      date,
+      slot,
+      nonce: Date.now()
     });
-    if (response.status === 401 || response.status === 403) {
-      handleAccessDenied(response.status, "Clinic patient grant has been revoked or denied.");
-      return;
-    }
-    if (response.ok) {
-      setPatientAccessStatus(`Active patient grant verified for ${grant.clinicName}.`);
+    const patientOption = scopeOptions.find((o) => o.kind === "patient");
+    if (patientOption) {
+      setSelectedScopeKey(patientOption.key);
     }
   }
 
-  if (!session) {
-    return (
-      <AuthViews
-        sessionExpiredBanner={sessionExpiredBanner}
-        onAuthenticated={(next) => {
-          setSession(next);
-          setSessionExpiredBanner(false);
-          setAccessDenied(null);
-        }}
-      />
-    );
-  }
+  const canBookAsPatient = Boolean(session?.patientIdentity);
 
   return (
     <div className="stack">
-      <section aria-labelledby="identity-scope-heading">
-        <div className="section-head">
-          <div>
-            <h2 id="identity-scope-heading">Active identity &amp; scope</h2>
-            <p className="muted">
-              Signed in as <strong>{session.principal.displayName}</strong> (<code>{session.principal.username}</code>)
-            </p>
-          </div>
-          <div className="actions-row">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={refreshingSession}
-              onClick={() => void refreshSession()}
-            >
-              {refreshingSession ? "Verifying..." : "Refresh session / verify scope"}
-            </button>
-            <button type="button" className="btn btn-small" onClick={() => void handleLogout()}>
-              Sign out
-            </button>
-          </div>
-        </div>
+      <PublicDiscoveryPanel
+        initialClinics={initialPublicClinics}
+        canBookAsPatient={canBookAsPatient}
+        onSelectSlotToBook={handleSelectSlotFromDiscovery}
+      />
 
-        <div className="badges-row">
-          {session.memberships.map((m) => (
-            <span key={m.membershipId} className="badge badge-accent">
-              {m.capability} · {m.clinicCode}
-            </span>
-          ))}
-          {session.patientIdentity && (
-            <span className="badge badge-neutral">
-              PatientIdentity ({session.patientIdentity.clinicGrants.length} clinic grant{session.patientIdentity.clinicGrants.length === 1 ? "" : "s"})
-            </span>
-          )}
-        </div>
-
-        {scopeOptions.length > 0 && (
-          <label className="field scope-picker">
-            <span>Authorized workspace scope</span>
-            <select
-              value={selectedScopeKey}
-              onChange={(e) => {
-                setAccessDenied(null);
-                setSelectedScopeKey(e.target.value);
-              }}
-            >
-              {scopeOptions.map((option) => (
-                <option key={option.key} value={option.key}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-      </section>
-
-      {accessDenied && (
-        <section className="alert alert-danger access-denied-panel" role="alert">
-          <div>
-            <h3>Access Denied / Scope Revoked (HTTP {accessDenied.status})</h3>
-            <p>{accessDenied.message}</p>
-          </div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={refreshingSession}
-            onClick={() => void refreshSession()}
-          >
-            {refreshingSession ? "Verifying..." : "Refresh session / verify scope"}
-          </button>
-        </section>
-      )}
-
-      {activeScope?.kind === "membership" && activeScope.capability === "ClinicAdmin" && (
-        <>
-          <ClinicAdminPanel
-            clinicId={activeScope.clinicId}
-            clinicName={activeScope.clinicName}
-            staff={staff}
-            staffLoading={staffLoading}
-            onRefreshStaff={() => loadClinicStaff(activeScope.clinicId)}
-            onAuditInvalidated={() => setAuditRefreshSignal((n) => n + 1)}
-            onAccessDenied={handleAccessDenied}
-          />
-          <AuditLogPanel
-            clinicId={activeScope.clinicId}
-            isPlatformReviewer={false}
-            refreshSignal={auditRefreshSignal}
-            onAccessDenied={handleAccessDenied}
-          />
-        </>
-      )}
-
-      {activeScope?.kind === "membership" && activeScope.capability === "Receptionist" && (
-        <section aria-labelledby="receptionist-heading">
-          <div className="section-head">
-            <div>
-              <h2 id="receptionist-heading">Receptionist workspace · {activeScope.clinicName}</h2>
-              <p className="muted">
-                Read-only clinic staff roster. Receptionists do not modify clinic settings, staff capabilities, clinical charts, or audit logs.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn btn-small"
-              disabled={staffLoading}
-              onClick={() => void loadClinicStaff(activeScope.clinicId)}
-            >
-              {staffLoading ? "Refreshing..." : "Refresh roster"}
-            </button>
-          </div>
-          <ReadOnlyStaffTable staff={staff} />
-        </section>
-      )}
-
-      {activeScope?.kind === "membership" && activeScope.capability === "Dentist" && (
-        <section aria-labelledby="dentist-heading">
-          <div className="section-head">
-            <div>
-              <h2 id="dentist-heading">Dentist workspace · {activeScope.clinicName}</h2>
-              <p className="muted">
-                Clinical scope verified live against SQL Server. Clinic setup and audit logs remain restricted to ClinicAdmin.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => void handleVerifyClinicalScope(activeScope.clinicId)}
-            >
-              Verify clinical scope
-            </button>
-          </div>
-          {clinicalStatus && <p className="alert alert-success" role="status">{clinicalStatus}</p>}
-          <ReadOnlyStaffTable staff={staff} />
-        </section>
-      )}
-
-      {activeScope?.kind === "membership" && activeScope.capability === "PlatformReviewer" && (
-        <AuditLogPanel
-          clinicId={null}
-          isPlatformReviewer={true}
-          refreshSignal={auditRefreshSignal}
-          onAccessDenied={handleAccessDenied}
+      {!session ? (
+        <AuthViews
+          sessionExpiredBanner={sessionExpiredBanner}
+          onAuthenticated={(next) => {
+            setSession(next);
+            setSessionExpiredBanner(false);
+            setAccessDenied(null);
+          }}
         />
-      )}
-
-      {activeScope?.kind === "patient" && session.patientIdentity && (
-        <section aria-labelledby="patient-heading">
-          <h2 id="patient-heading">Patient workspace · {session.patientIdentity.fullName}</h2>
-          <p className="muted">
-            Normalized login: <code>{session.patientIdentity.normalizedLogin}</code>. Patient accounts have zero staff, administrative, audit, or chart-authoring permissions.
-          </p>
-          {session.patientIdentity.clinicGrants.length === 0 ? (
-            <p className="alert alert-info">
-              No active clinic patient grants are linked to this self-registered account yet.
-            </p>
-          ) : (
-            <div className="stack-tight">
-              <div className="table-scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Clinic</th>
-                      <th>Status</th>
-                      <th>Granted (UTC)</th>
-                      <th>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {session.patientIdentity.clinicGrants.map((grant) => (
-                      <tr key={grant.grantId}>
-                        <td>{grant.clinicName} ({grant.clinicCode})</td>
-                        <td><span className="badge badge-success">{grant.status}</span></td>
-                        <td><code>{new Date(grant.grantedAtUtc).toISOString()}</code></td>
-                        <td>
-                          <button
-                            type="button"
-                            className="btn btn-small"
-                            onClick={() => void handleVerifyPatientGrant(grant)}
-                          >
-                            Verify clinic grant
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+      ) : (
+        <div className="stack">
+          <section aria-labelledby="identity-scope-heading">
+            <div className="section-head">
+              <div>
+                <h2 id="identity-scope-heading">Active identity &amp; scope</h2>
+                <p className="muted">
+                  Signed in as <strong>{session.principal.displayName}</strong> (<code>{session.principal.username}</code>)
+                </p>
               </div>
-              {patientAccessStatus && <p className="alert alert-success" role="status">{patientAccessStatus}</p>}
+              <div className="actions-row">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={refreshingSession}
+                  onClick={() => void refreshSession()}
+                >
+                  {refreshingSession ? "Verifying..." : "Refresh session / verify scope"}
+                </button>
+                <button type="button" className="btn btn-small" onClick={() => void handleLogout()}>
+                  Sign out
+                </button>
+              </div>
             </div>
+
+            <div className="badges-row">
+              {session.memberships.map((m) => (
+                <span key={m.membershipId} className="badge badge-accent">
+                  {m.capability} | {m.clinicCode}
+                </span>
+              ))}
+              {session.patientIdentity && (
+                <span className="badge badge-neutral">
+                  PatientIdentity ({session.patientIdentity.clinicGrants.length} clinic grant{session.patientIdentity.clinicGrants.length === 1 ? "" : "s"})
+                </span>
+              )}
+            </div>
+
+            {scopeOptions.length > 0 && (
+              <label className="field scope-picker">
+                <span>Authorized workspace scope</span>
+                <select
+                  value={selectedScopeKey}
+                  onChange={(e) => {
+                    setAccessDenied(null);
+                    setSelectedScopeKey(e.target.value);
+                  }}
+                >
+                  {scopeOptions.map((option) => (
+                    <option key={option.key} value={option.key}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </section>
+
+          {accessDenied && (
+            <section className="alert alert-danger access-denied-panel" role="alert">
+              <div>
+                <h3>Access Denied / Scope Revoked (HTTP {accessDenied.status})</h3>
+                <p>{accessDenied.message}</p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={refreshingSession}
+                onClick={() => void refreshSession()}
+              >
+                {refreshingSession ? "Verifying..." : "Refresh session / verify scope"}
+              </button>
+            </section>
           )}
-        </section>
+
+          {activeScope?.kind === "membership" && activeScope.capability === "ClinicAdmin" && (
+            <>
+              <ClinicAdminPanel
+                clinicId={activeScope.clinicId}
+                clinicName={activeScope.clinicName}
+                staff={staff}
+                staffLoading={staffLoading}
+                onRefreshStaff={() => loadClinicStaff(activeScope.clinicId)}
+                onAuditInvalidated={() => setAuditRefreshSignal((n) => n + 1)}
+                onAccessDenied={handleAccessDenied}
+              />
+              <AuditLogPanel
+                clinicId={activeScope.clinicId}
+                isPlatformReviewer={false}
+                refreshSignal={auditRefreshSignal}
+                onAccessDenied={handleAccessDenied}
+              />
+            </>
+          )}
+
+          {activeScope?.kind === "membership" && activeScope.capability === "Receptionist" && (
+            <ReceptionWorkspacePanel
+              clinicId={activeScope.clinicId}
+              clinicName={activeScope.clinicName}
+              clinicProjection={initialPublicClinics.find((c) => c.id === activeScope.clinicId) ?? null}
+              staff={staff}
+              staffLoading={staffLoading}
+              onRefreshStaff={() => loadClinicStaff(activeScope.clinicId)}
+              onAccessDenied={handleAccessDenied}
+            />
+          )}
+
+          {activeScope?.kind === "membership" && activeScope.capability === "Dentist" && (
+            <section aria-labelledby="dentist-heading">
+              <div className="section-head">
+                <div>
+                  <h2 id="dentist-heading">Dentist workspace - {activeScope.clinicName}</h2>
+                  <p className="muted">
+                    Clinical scope verified live against SQL Server. Clinic setup, reception queue mutations, and audit logs remain restricted.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void handleVerifyClinicalScope(activeScope.clinicId)}
+                >
+                  Verify clinical scope
+                </button>
+              </div>
+              {clinicalStatus && <p className="alert alert-success" role="status">{clinicalStatus}</p>}
+              <ReadOnlyStaffTable staff={staff} />
+            </section>
+          )}
+
+          {activeScope?.kind === "membership" && activeScope.capability === "PlatformReviewer" && (
+            <AuditLogPanel
+              clinicId={null}
+              isPlatformReviewer={true}
+              refreshSignal={auditRefreshSignal}
+              onAccessDenied={handleAccessDenied}
+            />
+          )}
+
+          {activeScope?.kind === "patient" && session.patientIdentity && (
+            <PatientWorkspacePanel
+              patientIdentity={session.patientIdentity}
+              publicClinics={initialPublicClinics}
+              preselectedSlot={preselectedSlot}
+              onAccessDenied={handleAccessDenied}
+            />
+          )}
+        </div>
       )}
     </div>
   );
@@ -446,8 +422,8 @@ function ReadOnlyStaffTable({ staff }: { staff: StaffMember[] }) {
               </td>
               <td>
                 {member.dentistProfile
-                  ? `${member.dentistProfile.licenseNumber} · ${member.dentistProfile.specialty} · ${member.dentistProfile.workingHoursJson}`
-                  : "—"}
+                  ? `${member.dentistProfile.licenseNumber} | ${member.dentistProfile.specialty} | ${member.dentistProfile.workingHoursJson}`
+                  : "-"}
               </td>
             </tr>
           ))}

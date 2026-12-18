@@ -351,3 +351,26 @@ dd {
     padding: 0.9rem;
   }
 }
+
+.discovery-search-field {
+  flex: 1 1 16rem;
+}
+
+.discovery-search-buttons {
+  align-self: flex-end;
+}
+
+.dentist-list {
+  margin: 0.25rem 0 0.5rem;
+  padding-left: 1.25rem;
+}
+
+.harness-summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.harness-body {
+  margin-top: 0.6rem;
+}

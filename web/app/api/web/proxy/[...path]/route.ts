@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   buildSessionCookieOptions,
   getApiOrigin,
+  hasDisallowedGeoQueryParam,
   hasValidCsrfHeader,
+  isPublicProxyRequest,
   resolveSafeBackendPath,
   SESSION_COOKIE_NAME
 } from "../../../../../lib/api-config";
@@ -18,14 +20,19 @@ async function handleProxy(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: "csrf_validation_failed" }, { status: 403 });
   }
 
+  if (hasDisallowedGeoQueryParam(request.nextUrl.searchParams)) {
+    return NextResponse.json({ error: "geolocation_query_disallowed" }, { status: 400 });
+  }
+
   const { path } = await context.params;
   const backendPath = resolveSafeBackendPath(path);
   if (!backendPath) {
     return NextResponse.json({ error: "invalid_route" }, { status: 400 });
   }
 
+  const isPublic = isPublicProxyRequest(request.method, path);
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  if (!token) {
+  if (!isPublic && !token) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
@@ -35,10 +42,18 @@ async function handleProxy(request: NextRequest, context: RouteContext) {
   });
 
   const headers = new Headers();
-  headers.set("Authorization", `Bearer ${token}`);
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
   const contentType = request.headers.get("content-type");
   if (contentType) {
     headers.set("Content-Type", contentType);
+  }
+
+  const idempotencyKey = request.headers.get("idempotency-key");
+  if (idempotencyKey) {
+    headers.set("Idempotency-Key", idempotencyKey);
   }
 
   const bodyText = STATE_CHANGING_METHODS.has(request.method) ? await request.text() : undefined;
@@ -61,7 +76,7 @@ async function handleProxy(request: NextRequest, context: RouteContext) {
       }
     });
 
-    if (upstream.status === 401) {
+    if (upstream.status === 401 && !isPublic) {
       response.cookies.set({
         ...buildSessionCookieOptions(request, 0),
         value: ""

@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { getApiOrigin, SESSION_COOKIE_NAME } from "../lib/api-config";
-import type { FoundationSummary, SessionPayload } from "../lib/types";
+import type { FoundationSummary, PublicClinicProjection, SessionPayload } from "../lib/types";
 import { WorkspaceClient } from "./components/WorkspaceClient";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +16,19 @@ async function loadSummary(): Promise<FoundationSummary | null> {
     return data.status === "ready" && Number.isInteger(data.sampleClinicCount) ? data : null;
   } catch {
     return null;
+  }
+}
+
+async function loadPublicClinics(): Promise<PublicClinicProjection[]> {
+  try {
+    const response = await fetch(new URL("/api/v1/public/clinics", getApiOrigin()), {
+      cache: "no-store",
+      signal: AbortSignal.timeout(4500)
+    });
+    if (!response.ok) return [];
+    return await response.json();
+  } catch {
+    return [];
   }
 }
 
@@ -51,7 +64,11 @@ async function loadInitialSession(): Promise<{
 }
 
 export default async function Page() {
-  const [summary, initialAuth] = await Promise.all([loadSummary(), loadInitialSession()]);
+  const [summary, initialAuth, publicClinics] = await Promise.all([
+    loadSummary(),
+    loadInitialSession(),
+    loadPublicClinics()
+  ]);
 
   return (
     <main>
@@ -60,7 +77,7 @@ export default async function Page() {
         <section aria-labelledby="runtime-status-heading">
           <div className="section-head">
             <h2 id="runtime-status-heading">Runtime status</h2>
-            <span className="badge badge-success">Ready · {summary.mode}</span>
+            <span className="badge badge-success">Ready | {summary.mode}</span>
           </div>
           <dl className="summary-grid">
             <div>
@@ -83,6 +100,7 @@ export default async function Page() {
         <WorkspaceClient
           initialSession={initialAuth.session}
           initialSessionExpired={initialAuth.expired}
+          initialPublicClinics={publicClinics}
         />
       )}
     </main>

@@ -47,8 +47,38 @@ const ALLOWED_PROXY_PATTERNS: readonly RegExp[] = [
   /^clinics\/\d+\/staff\/[0-9a-fA-F-]+$/,
   /^clinics\/\d+\/settings$/,
   /^clinics\/\d+\/clinical-access$/,
-  /^clinics\/\d+\/patient-access$/
+  /^clinics\/\d+\/patient-access$/,
+  /^public\/clinics$/,
+  /^clinics\/\d+\/available-slots$/,
+  /^appointments$/,
+  /^appointments\/mine$/,
+  /^appointments\/[0-9a-fA-F-]+$/,
+  /^appointments\/[0-9a-fA-F-]+\/(reschedule|cancel|check-in)$/,
+  /^reception\/queue$/,
+  /^reception\/patients$/
 ];
+
+const PUBLIC_GET_PATTERNS: readonly RegExp[] = [
+  /^public\/clinics$/,
+  /^clinics\/\d+\/available-slots$/
+];
+
+const DISALLOWED_GEO_QUERY_PARAMS = new Set([
+  "lat",
+  "lng",
+  "lon",
+  "long",
+  "latitude",
+  "longitude",
+  "coords",
+  "coord",
+  "location",
+  "geo",
+  "userlat",
+  "userlng",
+  "userlon",
+  "userlocation"
+]);
 
 export function resolveSafeBackendPath(segments: string[] | undefined): string | null {
   if (!segments || segments.length === 0) return null;
@@ -65,4 +95,19 @@ export function resolveSafeBackendPath(segments: string[] | undefined): string |
   }
 
   return `/api/v1/${joined}`;
+}
+
+export function isPublicProxyRequest(method: string, segments: string[] | undefined): boolean {
+  if (method !== "GET" || !segments || segments.length === 0) return false;
+  const joined = segments.join("/");
+  return PUBLIC_GET_PATTERNS.some((pattern) => pattern.test(joined));
+}
+
+export function hasDisallowedGeoQueryParam(searchParams: URLSearchParams): boolean {
+  for (const key of searchParams.keys()) {
+    if (DISALLOWED_GEO_QUERY_PARAMS.has(key.trim().toLowerCase())) {
+      return true;
+    }
+  }
+  return false;
 }

@@ -233,7 +233,16 @@ public static class ClinicEndpoints
                 var profile = await dbContext.DentistProfiles
                     .FirstOrDefaultAsync(d => d.ClinicId == id && d.PrincipalId == membership.PrincipalId, cancellationToken);
                 if (profile is not null)
+                {
                     profile.IsActive = false;
+                    var rules = await dbContext.AvailabilityRules
+                        .Where(r => r.ClinicId == id && r.DentistId == profile.Id && r.IsActive)
+                        .ToListAsync(cancellationToken);
+                    foreach (var rule in rules)
+                    {
+                        rule.IsActive = false;
+                    }
+                }
             }
 
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -280,7 +289,7 @@ public static class ClinicEndpoints
 
         if (profile is null)
         {
-            dbContext.DentistProfiles.Add(new DentistProfile
+            profile = new DentistProfile
             {
                 Id = Guid.NewGuid(),
                 ClinicId = clinicId,
@@ -289,17 +298,59 @@ public static class ClinicEndpoints
                 Specialty = string.IsNullOrWhiteSpace(request.Specialty) ? "General Dentistry" : request.Specialty.Trim(),
                 WorkingHoursJson = string.IsNullOrWhiteSpace(request.WorkingHoursJson) ? "{}" : request.WorkingHoursJson.Trim(),
                 IsActive = true
+            };
+            dbContext.DentistProfiles.Add(profile);
+        }
+        else
+        {
+            profile.IsActive = true;
+            if (!string.IsNullOrWhiteSpace(request.LicenseNumber))
+                profile.LicenseNumber = request.LicenseNumber.Trim();
+            if (!string.IsNullOrWhiteSpace(request.Specialty))
+                profile.Specialty = request.Specialty.Trim();
+            if (!string.IsNullOrWhiteSpace(request.WorkingHoursJson))
+                profile.WorkingHoursJson = request.WorkingHoursJson.Trim();
+        }
+
+        var clinicTimezone = await dbContext.Clinics
+            .AsNoTracking()
+            .Where(c => c.Id == clinicId)
+            .Select(c => c.Timezone)
+            .FirstOrDefaultAsync(cancellationToken) ?? "UTC";
+
+        await UpsertAvailabilityRuleAsync(dbContext, clinicId, profile.Id, clinicTimezone, profile.WorkingHoursJson, cancellationToken);
+    }
+
+    private static async Task UpsertAvailabilityRuleAsync(
+        DentalPracticeDbContext dbContext,
+        int clinicId,
+        Guid dentistProfileId,
+        string localTimezone,
+        string workingHoursJson,
+        CancellationToken cancellationToken)
+    {
+        var rule = await dbContext.AvailabilityRules
+            .FirstOrDefaultAsync(r => r.ClinicId == clinicId && r.DentistId == dentistProfileId && r.IsActive, cancellationToken);
+
+        if (rule is null)
+        {
+            dbContext.AvailabilityRules.Add(new AvailabilityRule
+            {
+                Id = Guid.NewGuid(),
+                ClinicId = clinicId,
+                DentistId = dentistProfileId,
+                LocalTimezone = localTimezone,
+                EffectiveFromUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+                EffectiveToUtc = null,
+                WorkingHoursJson = workingHoursJson,
+                SlotDurationMinutes = 30,
+                IsActive = true
             });
             return;
         }
 
-        profile.IsActive = true;
-        if (!string.IsNullOrWhiteSpace(request.LicenseNumber))
-            profile.LicenseNumber = request.LicenseNumber.Trim();
-        if (!string.IsNullOrWhiteSpace(request.Specialty))
-            profile.Specialty = request.Specialty.Trim();
-        if (!string.IsNullOrWhiteSpace(request.WorkingHoursJson))
-            profile.WorkingHoursJson = request.WorkingHoursJson.Trim();
+        rule.LocalTimezone = localTimezone;
+        rule.WorkingHoursJson = workingHoursJson;
     }
 
     private static async Task<IResult> UpdateClinicSettingsAsync(
@@ -369,6 +420,14 @@ public static class ClinicEndpoints
                 dentistProfile.WorkingHoursJson = string.IsNullOrWhiteSpace(item.WorkingHoursJson)
                     ? "{}"
                     : item.WorkingHoursJson.Trim();
+
+                await UpsertAvailabilityRuleAsync(
+                    dbContext,
+                    id,
+                    dentistProfile.Id,
+                    clinic.Timezone,
+                    dentistProfile.WorkingHoursJson,
+                    cancellationToken);
             }
         }
 

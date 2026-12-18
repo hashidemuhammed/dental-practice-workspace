@@ -104,3 +104,116 @@ export type RegisterPatientResponse = {
   fullName: string;
   accountType: string;
 };
+
+export type PublicDentistProjection = {
+  dentistId: string;
+  displayName: string;
+  specialty: string;
+};
+
+export type PublicClinicProjection = {
+  id: number;
+  code: string;
+  name: string;
+  town: string;
+  timezone: string;
+  latitude: number;
+  longitude: number;
+  dentists: PublicDentistProjection[];
+};
+
+export type AvailableSlot = {
+  dentistId: string;
+  dentistName: string;
+  specialty: string;
+  startUtc: string;
+  endUtc: string;
+  localStart: string;
+  localEnd: string;
+  displayTime: string;
+};
+
+export type AvailableSlotsResponse = {
+  clinicId: number;
+  clinicCode: string;
+  clinicName: string;
+  localTimezone: string;
+  date: string;
+  slots: AvailableSlot[];
+};
+
+export type AppointmentEventItem = {
+  id: number;
+  eventType: string;
+  fromStatus: string | null;
+  toStatus: string;
+  priorStartUtc: string | null;
+  priorEndUtc: string | null;
+  priorVersion: number | null;
+  newStartUtc: string | null;
+  newEndUtc: string | null;
+  newVersion: number | null;
+  reasonCode: string | null;
+  occurredAtUtc: string;
+};
+
+export type AppointmentItem = {
+  id: string;
+  clinicId: number;
+  clinicCode: string;
+  clinicName: string;
+  localTimezone: string;
+  dentistId: string;
+  dentistName: string;
+  patientIdentityId: string;
+  patientName: string;
+  startUtc: string;
+  endUtc: string;
+  localStart: string;
+  localEnd: string;
+  status: "Booked" | "CheckedIn" | "Completed" | "Cancelled" | "NoShow";
+  version: number;
+  reasonCode: string | null;
+  rescheduledFromAppointmentId: string | null;
+  rescheduledFromStartUtc: string | null;
+  rescheduledFromEndUtc: string | null;
+  rescheduledFromVersion: number | null;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+  history: AppointmentEventItem[];
+};
+
+export type ReceptionQueueItem = {
+  appointmentId: string;
+  dentistId: string;
+  dentistName: string;
+  patientIdentityId: string;
+  patientName: string;
+  startUtc: string;
+  endUtc: string;
+  localStart: string;
+  localEnd: string;
+  status: "Booked" | "CheckedIn" | "Completed" | "Cancelled" | "NoShow";
+  version: number;
+  reasonCode: string | null;
+  rescheduledFromStartUtc: string | null;
+  rescheduledFromEndUtc: string | null;
+  rescheduledFromVersion: number | null;
+  history: AppointmentEventItem[];
+};
+
+export type ReceptionQueueResponse = {
+  clinicId: number;
+  clinicCode: string;
+  clinicName: string;
+  localTimezone: string;
+  date: string;
+  items: ReceptionQueueItem[];
+};
+
+export type ClinicPatientSummary = {
+  patientIdentityId: string;
+  fullName: string;
+  normalizedLogin: string;
+  grantStatus: string;
+};

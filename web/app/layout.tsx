@@ -4,7 +4,7 @@ import "./styles.css";
 
 export const metadata: Metadata = {
   title: "Dental Practice Workspace",
-  description: "Phase 1 · Clinic setup and scoped access (synthetic-only)"
+  description: "Phase 2 - Discovery, booking, and reception queue (synthetic-only)"
 };
 
 export default function Layout({ children }: { children: ReactNode }) {
@@ -13,7 +13,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <body>
         <header>
           <strong>Dental Practice Workspace</strong>
-          <span>Phase 1 · Scoped access · Synthetic data</span>
+          <span>Phase 2 - Scoped discovery, booking, and queue - Synthetic data</span>
         </header>
         {children}
       </body>
