@@ -1,0 +1,91 @@
+=== P03 VALIDATION (2026-12-18T16:11:46.0860969Z) | TESTED_COMMIT=2d69531ba8e65730dc3a55a10cc73c399657c95f ===
+
+--- dotnet list vulnerable ---
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+
+The following sources were used:
+   https://api.nuget.org/v3/index.json
+   C:\Program Files (x86)\Microsoft SDKs\NuGetPackages\
+
+The given project `DentalPractice.Api` has no vulnerable packages given the current sources.
+The given project `DentalPractice.Application` has no vulnerable packages given the current sources.
+The given project `DentalPractice.Domain` has no vulnerable packages given the current sources.
+The given project `DentalPractice.Infrastructure` has no vulnerable packages given the current sources.
+The given project `DentalPractice.Tests` has no vulnerable packages given the current sources.
+[EXIT=0]
+
+--- dotnet build Release ---
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  DentalPractice.Domain -> C:\Users\hp\Downloads\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\src\DentalPractice.Domain\bin\Release\net10.0\DentalPractice.Domain.dll
+  DentalPractice.Application -> C:\Users\hp\Downloads\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\src\DentalPractice.Application\bin\Release\net10.0\DentalPractice.Application.dll
+  DentalPractice.Infrastructure -> C:\Users\hp\Downloads\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\src\DentalPractice.Infrastructure\bin\Release\net10.0\DentalPractice.Infrastructure.dll
+  DentalPractice.Api -> C:\Users\hp\Downloads\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\src\DentalPractice.Api\bin\Release\net10.0\DentalPractice.Api.dll
+  DentalPractice.Tests -> C:\Users\hp\Downloads\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\tests\DentalPractice.Tests\bin\Release\net10.0\DentalPractice.Tests.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:09.09
+[EXIT=0]
+
+--- web npm run build ---
+
+> dental-practice-workspace-p00@0.1.0 build
+> next build
+
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config took 26ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 592ms
+  Running TypeScript ...
+  Finished TypeScript in 3.0s ...
+  Collecting page data using 7 workers ...
+  Generating static pages using 7 workers (0/5) ...
+  Generating static pages using 7 workers (1/5) 
+  Generating static pages using 7 workers (2/5) 
+  Generating static pages using 7 workers (3/5) 
+✓ Generating static pages using 7 workers (5/5) in 248ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /
+├ ○ /_not-found
+├ ƒ /api/web/auth/login
+├ ƒ /api/web/auth/logout
+├ ƒ /api/web/auth/register
+└ ƒ /api/web/proxy/[...path]
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+[EXIT=0]
+
+--- dotnet test (real SQL) ---
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  DentalPractice.Domain -> C:\Users\hp\Downloads\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\src\DentalPractice.Domain\bin\Debug\net10.0\DentalPractice.Domain.dll
+  DentalPractice.Application -> C:\Users\hp\Downloads\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\src\DentalPractice.Application\bin\Debug\net10.0\DentalPractice.Application.dll
+  DentalPractice.Infrastructure -> C:\Users\hp\Downloads\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\src\DentalPractice.Infrastructure\bin\Debug\net10.0\DentalPractice.Infrastructure.dll
+  DentalPractice.Api -> C:\Users\hp\Downloads\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\src\DentalPractice.Api\bin\Debug\net10.0\DentalPractice.Api.dll
+  DentalPractice.Tests -> C:\Users\hp\Downloads\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\tests\DentalPractice.Tests\bin\Debug\net10.0\DentalPractice.Tests.dll
+Test run for C:\Users\hp\Downloads\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\Dental_Practice_Workspace_Phase0_Baseline_v0.1.0\tests\DentalPractice.Tests\bin\Debug\net10.0\DentalPractice.Tests.dll (.NETCoreApp,Version=v10.0)
+VSTest version 18.0.1 (x64)
+
+Starting test execution, please wait...
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:    27, Skipped:     0, Total:    27, Duration: 16 s - DentalPractice.Tests.dll (net10.0)
+[EXIT=0]
+
+--- web npm run typecheck ---
+
+> dental-practice-workspace-p00@0.1.0 typecheck
+> next typegen && tsc --noEmit
+
+Generating route types...
+✓ Types generated successfully
+[EXIT=0]
