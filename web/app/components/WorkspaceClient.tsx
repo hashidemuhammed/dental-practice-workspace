@@ -12,6 +12,7 @@ import type {
 import { AuditLogPanel } from "./AuditLogPanel";
 import { AuthViews } from "./AuthViews";
 import { ClinicAdminPanel } from "./ClinicAdminPanel";
+import { DentistChartPanel } from "./DentistChartPanel";
 import { PatientWorkspacePanel, type PreselectedSlot } from "./PatientWorkspacePanel";
 import { PublicDiscoveryPanel } from "./PublicDiscoveryPanel";
 import { ReceptionWorkspacePanel } from "./ReceptionWorkspacePanel";
@@ -351,25 +352,32 @@ export function WorkspaceClient({
           )}
 
           {activeScope?.kind === "membership" && activeScope.capability === "Dentist" && (
-            <section aria-labelledby="dentist-heading">
-              <div className="section-head">
-                <div>
-                  <h2 id="dentist-heading">Dentist workspace - {activeScope.clinicName}</h2>
-                  <p className="muted">
-                    Clinical scope verified live against SQL Server. Clinic setup, reception queue mutations, and audit logs remain restricted.
-                  </p>
+            <>
+              <DentistChartPanel
+                clinicId={activeScope.clinicId}
+                clinicName={activeScope.clinicName}
+                onAccessDenied={handleAccessDenied}
+              />
+              <section aria-labelledby="dentist-heading">
+                <div className="section-head">
+                  <div>
+                    <h2 id="dentist-heading">Dentist workspace - {activeScope.clinicName}</h2>
+                    <p className="muted">
+                      Clinical scope verified live against SQL Server. Clinic setup, reception queue mutations, and audit logs remain restricted.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => void handleVerifyClinicalScope(activeScope.clinicId)}
+                  >
+                    Verify clinical scope
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => void handleVerifyClinicalScope(activeScope.clinicId)}
-                >
-                  Verify clinical scope
-                </button>
-              </div>
-              {clinicalStatus && <p className="alert alert-success" role="status">{clinicalStatus}</p>}
-              <ReadOnlyStaffTable staff={staff} />
-            </section>
+                {clinicalStatus && <p className="alert alert-success" role="status">{clinicalStatus}</p>}
+                <ReadOnlyStaffTable staff={staff} />
+              </section>
+            </>
           )}
 
           {activeScope?.kind === "membership" && activeScope.capability === "PlatformReviewer" && (

@@ -83,6 +83,7 @@ public sealed class IdempotencyRecord
     public string ActorKey { get; set; } = string.Empty;
     public string Operation { get; set; } = string.Empty;
     public string IdempotencyKey { get; set; } = string.Empty;
+    public string? RequestHash { get; set; }
     public string ResourceId { get; set; } = string.Empty;
     public int ResponseStatusCode { get; set; }
     public string ResponseBodyJson { get; set; } = "{}";

@@ -59,9 +59,9 @@ if (string.IsNullOrWhiteSpace(jwtOptions.Issuer))
 if (string.IsNullOrWhiteSpace(jwtOptions.Audience))
     jwtOptions.Audience = JwtOptions.DefaultAudience;
 
-var signingKey = jwtOptions.ResolveSecurityKey(mode);
+var signingKey = jwtOptions.ResolveSecurityKey();
 builder.Services.AddSingleton(jwtOptions);
-builder.Services.AddSingleton<ITokenService>(_ => new JwtTokenService(jwtOptions, mode));
+builder.Services.AddSingleton<ITokenService>(_ => new JwtTokenService(jwtOptions));
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -123,6 +123,7 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddScoped<IAuditWriter, SqlAuditWriter>();
 builder.Services.AddScoped<IScopeAuthorizationService, SqlScopeAuthorizationService>();
 builder.Services.AddScoped<ISchedulingService, SqlSchedulingService>();
+builder.Services.AddScoped<IClinicalChartService, SqlClinicalChartService>();
 builder.Services.AddScoped<SyntheticSeeder>();
 
 var app = builder.Build();
@@ -169,6 +170,7 @@ app.MapAuditEndpoints();
 app.MapPublicDiscoveryEndpoints();
 app.MapAppointmentEndpoints();
 app.MapReceptionEndpoints();
+app.MapClinicalChartEndpoints();
 
 app.Run();
 

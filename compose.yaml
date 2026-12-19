@@ -27,6 +27,7 @@ services:
       dockerfile: src/DentalPractice.Api/Dockerfile
     environment:
       DentalMode: synthetic-only
+      JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in local .env (min 32 bytes)}
       ConnectionStrings__Clinic: "Server=db;Database=DentalPracticeDemo;User ID=sa;Password=${MSSQL_SA_PASSWORD:?Set a local synthetic SQL Server password in .env};Encrypt=True;TrustServerCertificate=True;Connect Timeout=3"
     ports: [ "127.0.0.1:8000:8080" ]
     depends_on:

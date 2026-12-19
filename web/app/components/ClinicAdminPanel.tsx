@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CSRF_HEADER_VALUE } from "../../lib/api-config";
-import type { ClinicSettingsResponse, StaffMember } from "../../lib/types";
+import type { CareGrantItem, ClinicSettingsResponse, StaffMember } from "../../lib/types";
 
 type ClinicAdminPanelProps = {
   clinicId: number;
@@ -43,6 +43,28 @@ export function ClinicAdminPanel({
   const [mutatingStaff, setMutatingStaff] = useState(false);
 
   const [probeMessage, setProbeMessage] = useState<string | null>(null);
+
+  const [careGrants, setCareGrants] = useState<CareGrantItem[]>([]);
+  const [careGrantRegId, setCareGrantRegId] = useState("");
+  const [careGrantDentistId, setCareGrantDentistId] = useState("");
+  const [careGrantStatus, setCareGrantStatus] = useState<string | null>(null);
+  const [careGrantError, setCareGrantError] = useState<string | null>(null);
+  const [mutatingCareGrant, setMutatingCareGrant] = useState(false);
+
+  const loadCareGrants = useCallback(async () => {
+    try {
+      const response = await fetch(`/api/web/proxy/clinics/${clinicId}/care-grants`, { cache: "no-store" });
+      if (!response.ok) return;
+      const list: CareGrantItem[] = await response.json();
+      setCareGrants(list);
+    } catch {
+      // Non-fatal
+    }
+  }, [clinicId]);
+
+  useEffect(() => {
+    void loadCareGrants();
+  }, [loadCareGrants]);
 
   useEffect(() => {
     setName(clinicName);
@@ -482,6 +504,169 @@ export function ClinicAdminPanel({
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section aria-labelledby="care-grants-heading">
+        <div className="section-head">
+          <div>
+            <h2 id="care-grants-heading">Care Access Grants (ClinicAdmin Provisioning)</h2>
+            <p className="muted">
+              Grant or revoke direct-care chart access for a clinic dentist. ClinicAdmin sees grant metadata only and has zero clinical chart read access.
+            </p>
+          </div>
+          <button type="button" className="btn btn-small" onClick={() => void loadCareGrants()}>
+            Refresh grants
+          </button>
+        </div>
+
+        {careGrantStatus && <p className="alert alert-success" role="status">{careGrantStatus}</p>}
+        {careGrantError && <p className="alert alert-danger" role="alert">{careGrantError}</p>}
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setMutatingCareGrant(true);
+            setCareGrantStatus(null);
+            setCareGrantError(null);
+            try {
+              const resp = await fetch(`/api/web/proxy/clinics/${clinicId}/care-grants`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "X-Requested-With": CSRF_HEADER_VALUE
+                },
+                body: JSON.stringify({
+                  patientRegistrationId: careGrantRegId.trim(),
+                  dentistProfileId: careGrantDentistId.trim(),
+                  purpose: "direct_care"
+                })
+              });
+              if (resp.status === 401 || resp.status === 403) {
+                onAccessDenied(resp.status, "Care grant creation denied for current scope.");
+                return;
+              }
+              if (!resp.ok) {
+                const err = (await resp.json().catch(() => null)) as { error?: string } | null;
+                setCareGrantError(`Unable to create care grant (${err?.error ?? `HTTP ${resp.status}`}).`);
+                return;
+              }
+              setCareGrantStatus("Created direct_care ClinicPatientCareGrant.");
+              setCareGrantRegId("");
+              onAuditInvalidated();
+              await loadCareGrants();
+            } catch {
+              setCareGrantError("Service unavailable while creating care grant.");
+            } finally {
+              setMutatingCareGrant(false);
+            }
+          }}
+          className="form-stack subpanel"
+        >
+          <div className="grid-two">
+            <label className="field">
+              <span>PatientRegistration ID</span>
+              <input
+                type="text"
+                required
+                placeholder="UUID from reception registration"
+                value={careGrantRegId}
+                onChange={(e) => setCareGrantRegId(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Dentist profile</span>
+              <select
+                value={careGrantDentistId}
+                onChange={(e) => setCareGrantDentistId(e.target.value)}
+                required
+              >
+                <option value="">Select clinic dentist</option>
+                {clinicDentists.map((d) => (
+                  <option key={d.dentistProfile!.id} value={d.dentistProfile!.id}>
+                    {d.displayName} ({d.dentistProfile!.licenseNumber})
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="actions-row">
+            <button type="submit" className="btn btn-primary" disabled={mutatingCareGrant}>
+              {mutatingCareGrant ? "Granting..." : "Grant direct_care access"}
+            </button>
+          </div>
+        </form>
+
+        {careGrants.length === 0 ? (
+          <p className="muted">No care grants found for clinic #{clinicId}.</p>
+        ) : (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>ChartRef</th>
+                  <th>DentistProfile</th>
+                  <th>Purpose</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {careGrants.map((grant) => (
+                  <tr key={grant.grantId}>
+                    <td><code>{grant.chartRef}</code></td>
+                    <td><code>{grant.dentistProfileId}</code></td>
+                    <td><code>{grant.purpose}</code></td>
+                    <td>
+                      <span className={`badge ${grant.status === "Active" ? "badge-success" : "badge-danger"}`}>
+                        {grant.status} (v{grant.version})
+                      </span>
+                    </td>
+                    <td>
+                      {grant.status === "Active" ? (
+                        <button
+                          type="button"
+                          className="btn btn-small btn-danger"
+                          disabled={mutatingCareGrant}
+                          onClick={async () => {
+                            setMutatingCareGrant(true);
+                            setCareGrantStatus(null);
+                            setCareGrantError(null);
+                            try {
+                              const resp = await fetch(
+                                `/api/web/proxy/clinics/${clinicId}/care-grants/${grant.grantId}/revoke`,
+                                {
+                                  method: "POST",
+                                  headers: { "X-Requested-With": CSRF_HEADER_VALUE }
+                                }
+                              );
+                              if (resp.status === 401 || resp.status === 403) {
+                                onAccessDenied(resp.status, "Care grant revocation denied.");
+                                return;
+                              }
+                              if (!resp.ok) {
+                                setCareGrantError("Unable to revoke care grant.");
+                                return;
+                              }
+                              setCareGrantStatus(`Revoked care grant for ${grant.chartRef}.`);
+                              onAuditInvalidated();
+                              await loadCareGrants();
+                            } finally {
+                              setMutatingCareGrant(false);
+                            }
+                          }}
+                        >
+                          Revoke
+                        </button>
+                      ) : (
+                        <span className="muted">Revoked</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </div>
   );

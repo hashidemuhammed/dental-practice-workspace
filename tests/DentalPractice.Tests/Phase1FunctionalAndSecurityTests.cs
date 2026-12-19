@@ -362,7 +362,7 @@ public sealed class Phase1FunctionalAndSecurityTests(DentalPracticeApiFactory fa
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/clinics/1/patient-access")).StatusCode);
 
         var principalId = patientLogin.Principal.Id;
-        var validKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(JwtOptions.SyntheticFallbackSigningKey));
+        var validKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_factory.SigningKey));
 
         // 2. Wrong issuer -> 401
         var wrongIssuerToken = MintJwt(principalId, "Wrong.Issuer", JwtOptions.DefaultAudience, validKey, DateTimeOffset.UtcNow.AddMinutes(10), SecurityAlgorithms.HmacSha256);

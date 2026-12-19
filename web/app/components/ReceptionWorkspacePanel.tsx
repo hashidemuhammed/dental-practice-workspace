@@ -11,6 +11,7 @@ import type {
   ReceptionQueueResponse,
   StaffMember
 } from "../../lib/types";
+import { ClinicPatientRosterPanel } from "./ClinicPatientRosterPanel";
 
 type ReceptionWorkspacePanelProps = {
   clinicId: number;
@@ -461,6 +462,13 @@ export function ReceptionWorkspacePanel({
           </div>
         )}
       </section>
+
+      <ClinicPatientRosterPanel
+        clinicId={clinicId}
+        clinicName={clinicName}
+        clinicPatients={patients}
+        onAccessDenied={onAccessDenied}
+      />
 
       <section aria-labelledby="reception-roster-heading">
         <div className="section-head">

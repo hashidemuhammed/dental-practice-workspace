@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
@@ -10,6 +11,7 @@ public sealed class DentalPracticeApiFactory : WebApplicationFactory<Program>, I
     private string _connectionString = string.Empty;
 
     public string ConnectionString => _connectionString;
+    public string SigningKey { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
 
     public async Task InitializeAsync()
     {
@@ -22,6 +24,7 @@ public sealed class DentalPracticeApiFactory : WebApplicationFactory<Program>, I
     {
         builder.UseSetting("DentalMode", "synthetic-only");
         builder.UseSetting("ConnectionStrings:Clinic", _connectionString);
+        builder.UseSetting("Jwt:SigningKey", SigningKey);
         builder.UseSetting("AuthRateLimiting:PermitLimit", "1000");
         builder.UseSetting("AuthRateLimiting:WindowSeconds", "60");
 
@@ -31,6 +34,7 @@ public sealed class DentalPracticeApiFactory : WebApplicationFactory<Program>, I
             {
                 ["DentalMode"] = "synthetic-only",
                 ["ConnectionStrings:Clinic"] = _connectionString,
+                ["Jwt:SigningKey"] = SigningKey,
                 ["AuthRateLimiting:PermitLimit"] = "1000",
                 ["AuthRateLimiting:WindowSeconds"] = "60"
             });

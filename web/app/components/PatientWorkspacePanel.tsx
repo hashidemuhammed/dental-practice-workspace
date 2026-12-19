@@ -10,6 +10,7 @@ import type {
   PatientSession,
   PublicClinicProjection
 } from "../../lib/types";
+import { PatientHistoryReportPanel } from "./PatientHistoryReportPanel";
 
 export type PreselectedSlot = {
   clinicId: number;
@@ -745,6 +746,8 @@ export function PatientWorkspacePanel({
           </div>
         )}
       </section>
+
+      <PatientHistoryReportPanel onAccessDenied={onAccessDenied} />
     </div>
   );
 }

@@ -1,0 +1,9 @@
+TIMESTAMP_UTC=2026-12-18T14:59:29.4495192+00:00
+INITIAL_STATUS /health/live=200 /health/ready=200 /web=200
+DB_STOPPED_STATUS /health/live=200 /health/ready=503 /web=200
+RECOVERED_STATUS /health/live=200 /health/ready=200 /web=200
+APPLIED_MIGRATIONS:
+  - 20261210170100_InitialPhase1Schema
+  - 20261211053813_AddPhase2SchedulingAndDiscovery
+  - 20261218140455_HardenIdempotencyRecords
+  - 20261218144205_AddPhase3ChartAndAllergyProvenance
