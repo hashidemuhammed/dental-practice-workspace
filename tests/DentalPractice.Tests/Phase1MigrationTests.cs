@@ -31,11 +31,13 @@ public sealed class Phase1MigrationTests
                 await seeder.SeedAsync(CancellationToken.None);
 
                 var applied = (await db.Database.GetAppliedMigrationsAsync()).ToList();
-                Assert.Equal(4, applied.Count);
+                Assert.Equal(6, applied.Count);
                 Assert.Contains(applied, m => m.Contains("InitialPhase1Schema", StringComparison.Ordinal));
                 Assert.Contains(applied, m => m.Contains("AddPhase2SchedulingAndDiscovery", StringComparison.Ordinal));
                 Assert.Contains(applied, m => m.Contains("HardenIdempotencyRecords", StringComparison.Ordinal));
                 Assert.Contains(applied, m => m.Contains("AddPhase3ChartAndAllergyProvenance", StringComparison.Ordinal));
+                Assert.Contains(applied, m => m.Contains("AddPhase4EncounterWorkflow", StringComparison.Ordinal));
+                Assert.Contains(applied, m => m.Contains("AddPhase4EncounterAuthorForeignKeys", StringComparison.Ordinal));
 
                 var clinics = await db.Clinics.OrderBy(c => c.Id).ToListAsync();
                 Assert.Equal(2, clinics.Count);
@@ -99,11 +101,13 @@ public sealed class Phase1MigrationTests
                 await seeder.SeedAsync(CancellationToken.None);
 
                 var applied = (await db.Database.GetAppliedMigrationsAsync()).ToList();
-                Assert.Equal(4, applied.Count);
+                Assert.Equal(6, applied.Count);
                 Assert.Contains(applied, m => m.Contains("InitialPhase1Schema", StringComparison.Ordinal));
                 Assert.Contains(applied, m => m.Contains("AddPhase2SchedulingAndDiscovery", StringComparison.Ordinal));
                 Assert.Contains(applied, m => m.Contains("HardenIdempotencyRecords", StringComparison.Ordinal));
                 Assert.Contains(applied, m => m.Contains("AddPhase3ChartAndAllergyProvenance", StringComparison.Ordinal));
+                Assert.Contains(applied, m => m.Contains("AddPhase4EncounterWorkflow", StringComparison.Ordinal));
+                Assert.Contains(applied, m => m.Contains("AddPhase4EncounterAuthorForeignKeys", StringComparison.Ordinal));
 
                 var clinics = await db.Clinics.OrderBy(c => c.Id).ToListAsync();
                 Assert.Equal(2, clinics.Count);

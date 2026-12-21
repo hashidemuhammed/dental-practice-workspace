@@ -124,6 +124,7 @@ builder.Services.AddScoped<IAuditWriter, SqlAuditWriter>();
 builder.Services.AddScoped<IScopeAuthorizationService, SqlScopeAuthorizationService>();
 builder.Services.AddScoped<ISchedulingService, SqlSchedulingService>();
 builder.Services.AddScoped<IClinicalChartService, SqlClinicalChartService>();
+builder.Services.AddScoped<IEncounterWorkflowService, SqlEncounterWorkflowService>();
 builder.Services.AddScoped<SyntheticSeeder>();
 
 var app = builder.Build();
@@ -171,6 +172,7 @@ app.MapPublicDiscoveryEndpoints();
 app.MapAppointmentEndpoints();
 app.MapReceptionEndpoints();
 app.MapClinicalChartEndpoints();
+app.MapEncounterWorkflowEndpoints();
 
 app.Run();
 
