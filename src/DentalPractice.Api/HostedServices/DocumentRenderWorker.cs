@@ -86,6 +86,7 @@ public sealed class DocumentRenderWorker(
         var job = await db.DocumentRenderJobs
             .Include(x => x.DocumentAsset)
             .ThenInclude(x => x!.ApprovalSnapshot)
+            .ThenInclude(x => x!.Encounter)
             .FirstAsync(x => x.Id == jobId, cancellationToken);
         var asset = job.DocumentAsset!;
         var snapshot = asset.ApprovalSnapshot!;
@@ -115,7 +116,13 @@ public sealed class DocumentRenderWorker(
         try
         {
             var rendered = await renderer.RenderAsync(
-                new PdfRenderRequest(snapshot.ContentSnapshotJson, asset.Locale, asset.TemplateVersion),
+                new PdfRenderRequest(
+                    snapshot.ContentSnapshotJson,
+                    asset.Locale,
+                    asset.TemplateVersion,
+                    snapshot.Id,
+                    snapshot.ApprovedAtUtc,
+                    snapshot.Encounter?.CreatedAtUtc),
                 cancellationToken);
             var digest = Convert.ToHexStringLower(SHA256.HashData(rendered.Content));
             await storage.WriteAsync(asset.PrivateKey, rendered.Content, cancellationToken);

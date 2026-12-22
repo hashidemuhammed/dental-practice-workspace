@@ -3,7 +3,10 @@ namespace DentalPractice.Application;
 public sealed record PdfRenderRequest(
     string ContentSnapshotJson,
     string Locale,
-    string TemplateVersion);
+    string TemplateVersion,
+    Guid? ApprovalSnapshotId = null,
+    DateTimeOffset? ApprovedAtUtc = null,
+    DateTimeOffset? ConsultationDateUtc = null);
 
 public sealed record PdfRenderResult(byte[] Content);
 

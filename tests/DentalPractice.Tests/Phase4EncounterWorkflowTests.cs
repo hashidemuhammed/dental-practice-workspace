@@ -378,6 +378,146 @@ public sealed class Phase4EncounterWorkflowTests(DentalPracticeApiFactory factor
     }
 
     [Fact]
+    public async Task P06_P04_GAP_002_Items4And6_HistoricalSnapshotReproductionExcludesV2MutableDraft()
+    {
+        using var dentist = await LoginClientAsync(SyntheticFixtures.ClinicADentistLogin);
+        var (registrationId, _) = await SeededRegistrationScopeAsync();
+
+        const string v1Findings = "V1 immutable findings: synthetic Malayalam baseline.";
+        const string v1Instructions = "V1 immutable patient instructions: synthetic baseline only.";
+        const string v1Medication = "SYNTH-MED-V1";
+
+        var encounter = await CreateEncounterAsync(
+            dentist,
+            registrationId,
+            NewKey(),
+            v1Findings,
+            v1Instructions);
+        var v1Revision = encounter.Revisions.Single();
+        var v1Prescription = await CreatePrescriptionAsync(
+            dentist,
+            encounter,
+            v1Revision,
+            CompleteLine(v1Medication, "Synthetic V1 medication placeholder"));
+        encounter = await ReviewAndApproveAsync(dentist, encounter.Id, v1Prescription, NewKey());
+        v1Prescription = encounter.Prescriptions.Single(x => x.Id == v1Prescription.Id);
+        var v1Snapshot = Assert.Single(encounter.ApprovalSnapshots);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DentalPracticeDbContext>();
+            var storedV1 = await db.ApprovalSnapshots.AsNoTracking().SingleAsync(x => x.Id == v1Snapshot.Id);
+            Assert.NotNull(storedV1.ContentSnapshotJson);
+            Assert.NotNull(storedV1.ContentDigest);
+            Assert.Equal(
+                Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(storedV1.ContentSnapshotJson!))),
+                storedV1.ContentDigest);
+            Assert.Contains(v1Findings, storedV1.ContentSnapshotJson, StringComparison.Ordinal);
+            Assert.Contains(v1Instructions, storedV1.ContentSnapshotJson, StringComparison.Ordinal);
+            Assert.Contains(v1Medication, storedV1.ContentSnapshotJson, StringComparison.Ordinal);
+
+            var v1Asset = await db.DocumentAssets.AsNoTracking()
+                .SingleAsync(x => x.ApprovalSnapshotId == v1Snapshot.Id && x.Locale == "en-ml");
+
+            var ready = false;
+            byte[]? originalV1Pdf = null;
+            for (var attempt = 0; attempt < 40; attempt++)
+            {
+                using var statusResponse = await dentist.GetAsync($"/api/v1/documents/{v1Asset.Id}/status");
+                Assert.Equal(HttpStatusCode.OK, statusResponse.StatusCode);
+                var status = await statusResponse.Content.ReadFromJsonAsync<DocumentStatusDto>(WebJson);
+                if (status?.Status == nameof(DocumentAssetStatus.Ready))
+                {
+                    using var download = await dentist.GetAsync($"/api/v1/documents/{v1Asset.Id}/download");
+                    originalV1Pdf = await download.Content.ReadAsByteArrayAsync();
+                    Assert.True(originalV1Pdf.AsSpan().StartsWith("%PDF-"u8));
+                    ready = true;
+                    break;
+                }
+                await Task.Delay(TimeSpan.FromMilliseconds(250));
+            }
+            Assert.True(ready);
+            Assert.NotNull(originalV1Pdf);
+
+            const string v2Findings = "V2 mutable findings: completely distinct synthetic amendment text.";
+            const string v2Instructions = "V2 mutable instructions: completely distinct synthetic amendment text.";
+            const string v2Medication = "SYNTH-MED-V2";
+            using var amended = await SendMutationAsync(
+                dentist,
+                HttpMethod.Post,
+                $"/api/v1/prescriptions/{v1Prescription.Id}/amend",
+                new AmendPrescriptionRequest(
+                    v1Prescription.Version,
+                    "Synthetic P06 amendment for reproducibility verification",
+                    v2Findings,
+                    v2Instructions,
+                    [CompleteLine(v2Medication, "Synthetic V2 medication placeholder")]),
+                NewKey());
+            Assert.Equal(HttpStatusCode.Created, amended.StatusCode);
+
+            var amendedEncounter = (await amended.Content.ReadFromJsonAsync<EncounterDto>(WebJson))!;
+            var v2Prescription = amendedEncounter.Prescriptions.Single(x => x.Id != v1Prescription.Id);
+
+            var v2Revision = await db.EncounterRevisions.AsNoTracking()
+                .SingleAsync(x => x.Id == v2Prescription.RevisionId);
+            Assert.Equal(2, v2Revision.RevisionNumber);
+            Assert.Equal(v1Revision.Id, v2Revision.SupersedesRevisionId);
+
+            var v2DraftRow = await db.PrescriptionDrafts.AsNoTracking()
+                .SingleAsync(x => x.Id == v2Prescription.Id);
+            var v2MutableRevision = await db.EncounterRevisions.AsNoTracking()
+                .SingleAsync(x => x.Id == v2DraftRow.RevisionId);
+            Assert.Equal(v2Findings, v2MutableRevision.Findings);
+            Assert.Equal(v2Instructions, v2MutableRevision.PatientInstructions);
+            Assert.Contains(
+                v2Medication,
+                await db.ClinicianMedicationLines.AsNoTracking()
+                    .Where(x => x.PrescriptionDraftId == v2Prescription.Id)
+                    .Select(x => x.SyntheticMedicationCode)
+                    .ToListAsync());
+
+            encounter = await ReviewAndApproveAsync(dentist, amendedEncounter.Id, v2Prescription, NewKey());
+            Assert.Equal(2, encounter.ApprovalSnapshots.Count);
+            var v2Snapshot = encounter.ApprovalSnapshots.Single(x => x.Id != v1Snapshot.Id);
+            var storedV2 = await db.ApprovalSnapshots.AsNoTracking().SingleAsync(x => x.Id == v2Snapshot.Id);
+            Assert.Contains(v2Findings, storedV2.ContentSnapshotJson, StringComparison.Ordinal);
+
+            using var snapshotDocument = JsonDocument.Parse(storedV1.ContentSnapshotJson!);
+            Assert.Equal(v1Snapshot.Id, storedV1.Id);
+            Assert.Equal(1, snapshotDocument.RootElement.GetProperty("revisionNumber").GetInt32());
+            Assert.Equal(v1Snapshot.AuthorizedDentistId, Guid.Parse(snapshotDocument.RootElement.GetProperty("authorizedDentistId").GetString()!));
+            Assert.Contains(v1Findings, snapshotDocument.RootElement.GetProperty("findings").GetString(), StringComparison.Ordinal);
+            Assert.DoesNotContain(v2Findings, storedV1.ContentSnapshotJson, StringComparison.Ordinal);
+
+            var v1Encounter = await db.Encounters.AsNoTracking()
+                .SingleAsync(x => x.Id == v1Snapshot.EncounterId);
+            var renderer = new QuestPdfRenderer();
+            var reproduced = await renderer.RenderAsync(
+                new PdfRenderRequest(
+                    storedV1.ContentSnapshotJson!,
+                    "en-ml",
+                    "p05-v1",
+                    storedV1.Id,
+                    storedV1.ApprovedAtUtc,
+                    v1Encounter.CreatedAtUtc),
+                CancellationToken.None);
+            Assert.True(reproduced.Content.AsSpan().StartsWith("%PDF-"u8));
+            Assert.Equal(64, Convert.ToHexStringLower(SHA256.HashData(reproduced.Content)).Length);
+            Assert.Equal(64, Convert.ToHexStringLower(SHA256.HashData(originalV1Pdf)).Length);
+
+            var reproducedTextSource = Encoding.UTF8.GetString(reproduced.Content);
+            Assert.DoesNotContain(v2Findings, reproducedTextSource, StringComparison.Ordinal);
+            Assert.DoesNotContain(v2Instructions, reproducedTextSource, StringComparison.Ordinal);
+            Assert.DoesNotContain(v2Medication, reproducedTextSource, StringComparison.Ordinal);
+
+            Assert.True(await db.AmendmentLinks.AsNoTracking()
+                .AnyAsync(x =>
+                    x.OriginalApprovalSnapshotId == v1Snapshot.Id
+                    && x.NewRevisionId == v2Revision.Id));
+        }
+    }
+
+    [Fact]
     public async Task P04_GAP_002_P05_F01_P05_F02_P05_S01_ApprovedSnapshotRendersAndDownloadsForScopedAccess()
     {
         Assert.Contains(factory.Services.GetServices<IHostedService>(), service => service is DocumentRenderWorker);
