@@ -26,6 +26,12 @@
           "System.Security.Cryptography.Pkcs": "10.0.13"
         }
       },
+      "QuestPDF": {
+        "type": "Direct",
+        "requested": "[2026.9.2, )",
+        "resolved": "2026.9.2",
+        "contentHash": "Nc7nvV/CmL/lonuw1mTQbiETfU7EZoM2kZ9YRgdbC5VivVjxsMHPJ18g4t5FMx/jUGh6XpJXFfW1rFWvAYOeTg=="
+      },
       "Azure.Core": {
         "type": "Transitive",
         "resolved": "1.50.0",

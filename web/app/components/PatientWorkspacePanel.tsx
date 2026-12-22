@@ -10,6 +10,7 @@ import type {
   PatientSession,
   PublicClinicProjection
 } from "../../lib/types";
+import { PatientDocumentsPanel } from "./PatientDocumentsPanel";
 import { PatientHistoryReportPanel } from "./PatientHistoryReportPanel";
 
 export type PreselectedSlot = {
@@ -414,6 +415,12 @@ export function PatientWorkspacePanel({
           </div>
         )}
       </section>
+
+      <PatientDocumentsPanel
+        key={patientIdentity.patientIdentityId}
+        patientIdentityId={patientIdentity.patientIdentityId}
+        onAccessDenied={onAccessDenied}
+      />
 
       {conflictBanner && (
         <div className="alert alert-danger" role="alert">

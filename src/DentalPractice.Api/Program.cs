@@ -1,6 +1,7 @@
 using System.Threading.RateLimiting;
 using DentalPractice.Api;
 using DentalPractice.Api.Endpoints;
+using DentalPractice.Api.HostedServices;
 using DentalPractice.Application;
 using DentalPractice.Domain;
 using DentalPractice.Infrastructure;
@@ -124,6 +125,12 @@ builder.Services.AddScoped<IAuditWriter, SqlAuditWriter>();
 builder.Services.AddScoped<IScopeAuthorizationService, SqlScopeAuthorizationService>();
 builder.Services.AddScoped<ISchedulingService, SqlSchedulingService>();
 builder.Services.AddScoped<IClinicalChartService, SqlClinicalChartService>();
+builder.Services.AddScoped<IEncounterWorkflowService, SqlEncounterWorkflowService>();
+builder.Services.AddScoped<IProtectedDocumentService, SqlProtectedDocumentService>();
+builder.Services.AddSingleton<IPrivateDocumentStorage, FilePrivateDocumentStorage>();
+builder.Services.AddSingleton<IPdfRenderer, QuestPdfRenderer>();
+if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Clinic")))
+    builder.Services.AddHostedService<DocumentRenderWorker>();
 builder.Services.AddScoped<SyntheticSeeder>();
 
 var app = builder.Build();
@@ -171,6 +178,8 @@ app.MapPublicDiscoveryEndpoints();
 app.MapAppointmentEndpoints();
 app.MapReceptionEndpoints();
 app.MapClinicalChartEndpoints();
+app.MapEncounterWorkflowEndpoints();
+app.MapProtectedDocumentEndpoints();
 
 app.Run();
 

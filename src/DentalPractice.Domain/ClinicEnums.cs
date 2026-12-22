@@ -79,3 +79,11 @@ public enum AllergyAssertionType
     Allergy = 1,
     NoKnownAllergies = 2
 }
+
+public enum EncounterWorkflowStatus
+{
+    Draft = 1,
+    InReview = 2,
+    Approved = 3,
+    Rejected = 4
+}

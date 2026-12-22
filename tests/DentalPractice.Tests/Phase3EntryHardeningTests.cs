@@ -322,7 +322,7 @@ public sealed class Phase3EntryHardeningTests(DentalPracticeApiFactory factory)
     }
 
     [Fact]
-    public async Task P02_GAP005_ReplayAfterGrantOrStaffRevocation_DeniesWithoutLeakingResponse()
+    public async Task P04_GAP_005_P02_GAP005_ReplayAfterGrantOrStaffRevocation_DeniesWithoutLeakingResponse()
     {
         var (patientClient, _) = await RegisterAndLoginPatientAsync("gap5.revoked");
         using var receptionClient = _factory.CreateClient();

@@ -25,6 +25,16 @@ public sealed class DentalPracticeDbContext(DbContextOptions<DentalPracticeDbCon
     public DbSet<HistoryEntry> HistoryEntries => Set<HistoryEntry>();
     public DbSet<AllergyRecord> AllergyRecords => Set<AllergyRecord>();
     public DbSet<VerificationEvent> VerificationEvents => Set<VerificationEvent>();
+    public DbSet<Encounter> Encounters => Set<Encounter>();
+    public DbSet<EncounterRevision> EncounterRevisions => Set<EncounterRevision>();
+    public DbSet<PrescriptionDraft> PrescriptionDrafts => Set<PrescriptionDraft>();
+    public DbSet<ClinicianMedicationLine> ClinicianMedicationLines => Set<ClinicianMedicationLine>();
+    public DbSet<PrescriptionValidationFlag> PrescriptionValidationFlags => Set<PrescriptionValidationFlag>();
+    public DbSet<ApprovalSnapshot> ApprovalSnapshots => Set<ApprovalSnapshot>();
+    public DbSet<DocumentAsset> DocumentAssets => Set<DocumentAsset>();
+    public DbSet<DocumentRenderJob> DocumentRenderJobs => Set<DocumentRenderJob>();
+    public DbSet<AccessAudit> AccessAudits => Set<AccessAudit>();
+    public DbSet<AmendmentLink> AmendmentLinks => Set<AmendmentLink>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -423,6 +433,157 @@ public sealed class DentalPracticeDbContext(DbContextOptions<DentalPracticeDbCon
                 .WithMany()
                 .HasForeignKey(x => x.PatientRegistrationId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<Encounter>(entity =>
+        {
+            entity.ToTable("Encounters");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(x => x.Version).IsConcurrencyToken().IsRequired();
+            entity.HasIndex(x => new { x.ClinicId, x.PatientRegistrationId, x.CreatedAtUtc });
+            entity.HasOne(x => x.Clinic).WithMany().HasForeignKey(x => x.ClinicId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.PatientRegistration).WithMany().HasForeignKey(x => x.PatientRegistrationId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.OwningDentist).WithMany().HasForeignKey(x => x.OwningDentistId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.CareGrant).WithMany().HasForeignKey(x => x.CareGrantId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<EncounterRevision>(entity =>
+        {
+            entity.ToTable("EncounterRevisions");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.SourceState).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(x => x.Findings).HasMaxLength(4000).IsRequired();
+            entity.Property(x => x.PatientInstructions).HasMaxLength(4000).IsRequired();
+            entity.Property(x => x.CorrectionReason).HasMaxLength(1000);
+            entity.Property(x => x.ContentHash).HasMaxLength(64).IsRequired();
+            entity.HasIndex(x => new { x.EncounterId, x.RevisionNumber }).IsUnique();
+            entity.HasIndex(x => x.ContentHash);
+            entity.HasOne(x => x.Encounter).WithMany().HasForeignKey(x => x.EncounterId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(x => x.SupersedesRevision).WithMany().HasForeignKey(x => x.SupersedesRevisionId).OnDelete(DeleteBehavior.NoAction);
+            entity.HasOne<DentistProfile>().WithMany().HasForeignKey(x => x.AuthorDentistId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<PrescriptionDraft>(entity =>
+        {
+            entity.ToTable("PrescriptionDrafts");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(x => x.ClinicianNotes).HasMaxLength(4000).IsRequired();
+            entity.Property(x => x.CorrectionReason).HasMaxLength(1000);
+            entity.Property(x => x.Version).IsConcurrencyToken().IsRequired();
+            entity.Property(x => x.ContentHash).HasMaxLength(64).IsRequired();
+            entity.HasIndex(x => new { x.EncounterId, x.RevisionId });
+            entity.HasIndex(x => x.RevisionId).IsUnique();
+            entity.HasOne(x => x.Encounter).WithMany().HasForeignKey(x => x.EncounterId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Revision).WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<DentistProfile>().WithMany().HasForeignKey(x => x.AuthorDentistId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<ClinicianMedicationLine>(entity =>
+        {
+            entity.ToTable("ClinicianMedicationLines");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.SyntheticMedicationCode).HasMaxLength(64);
+            entity.Property(x => x.SyntheticMedicationName).HasMaxLength(200);
+            entity.Property(x => x.Dose).HasMaxLength(128);
+            entity.Property(x => x.Frequency).HasMaxLength(128);
+            entity.Property(x => x.Duration).HasMaxLength(128);
+            entity.Property(x => x.Route).HasMaxLength(128);
+            entity.Property(x => x.Instructions).HasMaxLength(1000);
+            entity.HasIndex(x => new { x.PrescriptionDraftId, x.LineOrder }).IsUnique();
+            entity.HasOne(x => x.PrescriptionDraft).WithMany().HasForeignKey(x => x.PrescriptionDraftId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<PrescriptionValidationFlag>(entity =>
+        {
+            entity.ToTable("PrescriptionValidationFlags");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.FieldKey).HasMaxLength(128).IsRequired();
+            entity.Property(x => x.Severity).HasMaxLength(32).IsRequired();
+            entity.Property(x => x.MessageCode).HasMaxLength(64).IsRequired();
+            entity.HasIndex(x => new { x.PrescriptionDraftId, x.FieldKey }).IsUnique();
+            entity.HasOne(x => x.PrescriptionDraft).WithMany().HasForeignKey(x => x.PrescriptionDraftId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<ApprovalSnapshot>(entity =>
+        {
+            entity.ToTable("ApprovalSnapshots", table =>
+                table.HasCheckConstraint(
+                    "CK_ApprovalSnapshots_ContentSnapshot",
+                    "([HashSchemeVersion] IS NULL AND [ContentSnapshotJson] IS NULL AND [ContentDigest] IS NULL) OR ([HashSchemeVersion] = 1 AND [ContentSnapshotJson] IS NOT NULL AND [ContentDigest] IS NOT NULL AND LEN([ContentDigest]) = 64)"));
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.ReviewedHash).HasMaxLength(64).IsRequired();
+            entity.Property(x => x.ContentSnapshotJson);
+            entity.Property(x => x.ContentDigest).HasMaxLength(64);
+            entity.HasIndex(x => new { x.RevisionId, x.PrescriptionDraftId }).IsUnique();
+            entity.HasOne(x => x.Encounter).WithMany().HasForeignKey(x => x.EncounterId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Revision).WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.PrescriptionDraft).WithMany().HasForeignKey(x => x.PrescriptionDraftId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<DentistProfile>().WithMany().HasForeignKey(x => x.AuthorizedDentistId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<DocumentAsset>(entity =>
+        {
+            entity.ToTable("DocumentAssets", table =>
+            {
+                table.UseSqlOutputClause(false);
+                table.HasCheckConstraint("CK_DocumentAssets_ByteLength", "[ByteLength] IS NULL OR [ByteLength] > 0");
+                table.HasCheckConstraint("CK_DocumentAssets_ReadyDigest", "[Status] <> N'Ready' OR ([Digest] IS NOT NULL AND LEN([Digest]) = 64 AND [ByteLength] > 0 AND [ReadyAtUtc] IS NOT NULL)");
+            });
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.TemplateVersion).HasMaxLength(32).IsRequired();
+            entity.Property(x => x.Locale).HasMaxLength(16).IsRequired();
+            entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(x => x.Digest).HasMaxLength(64);
+            entity.Property(x => x.PrivateKey).HasMaxLength(128).IsRequired();
+            entity.HasIndex(x => new { x.ApprovalSnapshotId, x.TemplateVersion, x.Locale }).IsUnique();
+            entity.HasIndex(x => new { x.ClinicId, x.Status, x.CreatedAtUtc });
+            entity.HasIndex(x => x.PrivateKey).IsUnique();
+            entity.HasOne(x => x.Clinic).WithMany().HasForeignKey(x => x.ClinicId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.ApprovalSnapshot).WithMany().HasForeignKey(x => x.ApprovalSnapshotId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<DocumentRenderJob>(entity =>
+        {
+            entity.ToTable("DocumentRenderJobs", table =>
+            {
+                table.UseSqlOutputClause(false);
+                table.HasCheckConstraint("CK_DocumentRenderJobs_AttemptCount", "[AttemptCount] >= 0");
+            });
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(x => x.LastErrorCode).HasMaxLength(64);
+            entity.HasIndex(x => new { x.Status, x.LeaseExpiresAtUtc, x.CreatedAtUtc });
+            entity.HasIndex(x => x.DocumentAssetId).IsUnique();
+            entity.HasOne(x => x.DocumentAsset).WithOne().HasForeignKey<DocumentRenderJob>(x => x.DocumentAssetId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<AccessAudit>(entity =>
+        {
+            entity.ToTable("AccessAudits", table => table.UseSqlOutputClause(false));
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).UseIdentityColumn();
+            entity.Property(x => x.ActorKey).HasMaxLength(128).IsRequired();
+            entity.Property(x => x.ActorRole).HasMaxLength(64).IsRequired();
+            entity.Property(x => x.Action).HasMaxLength(64).IsRequired();
+            entity.Property(x => x.Outcome).HasMaxLength(32).IsRequired();
+            entity.Property(x => x.CorrelationId).HasMaxLength(128).IsRequired();
+            entity.HasIndex(x => new { x.ClinicId, x.Id });
+            entity.HasIndex(x => x.DocumentAssetId);
+            entity.HasOne<Clinic>().WithMany().HasForeignKey(x => x.ClinicId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<AmendmentLink>(entity =>
+        {
+            entity.ToTable("AmendmentLinks");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.CorrectionReason).HasMaxLength(1000).IsRequired();
+            entity.HasIndex(x => new { x.OriginalRevisionId, x.NewRevisionId }).IsUnique();
+            entity.HasOne<EncounterRevision>().WithMany().HasForeignKey(x => x.OriginalRevisionId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<EncounterRevision>().WithMany().HasForeignKey(x => x.NewRevisionId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<ApprovalSnapshot>().WithMany().HasForeignKey(x => x.OriginalApprovalSnapshotId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<DentistProfile>().WithMany().HasForeignKey(x => x.CreatedByDentistId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

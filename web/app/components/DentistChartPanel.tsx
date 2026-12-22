@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { CSRF_HEADER_VALUE } from "../../lib/api-config";
 import type {
   CareGrantItem,
@@ -31,6 +31,8 @@ export function DentistChartPanel({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [conflictBanner, setConflictBanner] = useState<string | null>(null);
+  const chartLoadControllerRef = useRef<AbortController | null>(null);
+  const chartLoadRequestIdRef = useRef(0);
 
   const [amendTargetId, setAmendTargetId] = useState<string | null>(null);
   const [amendStatement, setAmendStatement] = useState("");
@@ -80,7 +82,19 @@ export function DentistChartPanel({
   }, [clinicId, onAccessDenied, selectedRegistrationId]);
 
   const loadChartAndHistory = useCallback(async (registrationId: string) => {
-    if (!registrationId) return;
+    chartLoadRequestIdRef.current += 1;
+    const requestId = chartLoadRequestIdRef.current;
+    chartLoadControllerRef.current?.abort();
+    const controller = new AbortController();
+    chartLoadControllerRef.current = controller;
+    if (!registrationId) {
+      setChart(null);
+      setHistory(null);
+      setLoadingChart(false);
+      return;
+    }
+    setChart(null);
+    setHistory(null);
     setLoadingChart(true);
     setErrorMessage(null);
 
@@ -88,13 +102,16 @@ export function DentistChartPanel({
       const [chartResp, historyResp] = await Promise.all([
         fetch(`/api/web/proxy/clinic-patients/${registrationId}/chart?purpose=direct_care`, {
           cache: "no-store",
-          headers: { "X-Access-Purpose": "direct_care" }
+          headers: { "X-Access-Purpose": "direct_care" },
+          signal: controller.signal
         }),
         fetch(`/api/web/proxy/chart/${registrationId}/history?purpose=direct_care`, {
           cache: "no-store",
-          headers: { "X-Access-Purpose": "direct_care" }
+          headers: { "X-Access-Purpose": "direct_care" },
+          signal: controller.signal
         })
       ]);
+      if (controller.signal.aborted || chartLoadRequestIdRef.current !== requestId) return;
 
       if (chartResp.status === 401 || chartResp.status === 403 || chartResp.status === 404) {
         const err = (await chartResp.json().catch(() => null)) as { error?: string } | null;
@@ -105,18 +122,34 @@ export function DentistChartPanel({
       }
 
       if (!chartResp.ok || !historyResp.ok) {
+        setChart(null);
+        setHistory(null);
         setErrorMessage("Unable to load patient chart.");
         return;
       }
 
       const chartData: PatientChart = await chartResp.json();
       const historyData: PatientChartHistory = await historyResp.json();
+      if (controller.signal.aborted || chartLoadRequestIdRef.current !== requestId) return;
+      if (chartData.patientRegistrationId !== registrationId) {
+        setChart(null);
+        setHistory(null);
+        setErrorMessage("Loaded chart patient does not match the selected patient.");
+        return;
+      }
       setChart(chartData);
       setHistory(historyData);
-    } catch {
+    } catch (error) {
+      if ((error instanceof DOMException && error.name === "AbortError") ||
+          controller.signal.aborted ||
+          chartLoadRequestIdRef.current !== requestId) return;
+      setChart(null);
+      setHistory(null);
       setErrorMessage("Service unavailable while loading patient chart.");
     } finally {
-      setLoadingChart(false);
+      if (!controller.signal.aborted && chartLoadRequestIdRef.current === requestId) {
+        setLoadingChart(false);
+      }
     }
   }, [onAccessDenied]);
 
@@ -125,9 +158,18 @@ export function DentistChartPanel({
   }, [loadScopedPatients]);
 
   useEffect(() => {
+    chartLoadRequestIdRef.current += 1;
+    chartLoadControllerRef.current?.abort();
+    setChart(null);
+    setHistory(null);
+    setLoadingChart(false);
     if (selectedRegistrationId) {
       void loadChartAndHistory(selectedRegistrationId);
     }
+    return () => {
+      chartLoadRequestIdRef.current += 1;
+      chartLoadControllerRef.current?.abort();
+    };
   }, [selectedRegistrationId, loadChartAndHistory]);
 
   async function sendChartMutation(payload: Record<string, unknown>, successText: string) {

@@ -13,6 +13,7 @@ import { AuditLogPanel } from "./AuditLogPanel";
 import { AuthViews } from "./AuthViews";
 import { ClinicAdminPanel } from "./ClinicAdminPanel";
 import { DentistChartPanel } from "./DentistChartPanel";
+import { DentistEncounterPanel } from "./DentistEncounterPanel";
 import { PatientWorkspacePanel, type PreselectedSlot } from "./PatientWorkspacePanel";
 import { PublicDiscoveryPanel } from "./PublicDiscoveryPanel";
 import { ReceptionWorkspacePanel } from "./ReceptionWorkspacePanel";
@@ -354,6 +355,11 @@ export function WorkspaceClient({
           {activeScope?.kind === "membership" && activeScope.capability === "Dentist" && (
             <>
               <DentistChartPanel
+                clinicId={activeScope.clinicId}
+                clinicName={activeScope.clinicName}
+                onAccessDenied={handleAccessDenied}
+              />
+              <DentistEncounterPanel
                 clinicId={activeScope.clinicId}
                 clinicName={activeScope.clinicName}
                 onAccessDenied={handleAccessDenied}

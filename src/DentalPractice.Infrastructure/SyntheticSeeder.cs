@@ -97,6 +97,11 @@ public sealed class SyntheticSeeder(
         await EnsureCareGrantAsync(1, regA.Id, profileDentistA.Id, adminA.Id, utcNow, cancellationToken);
         await EnsureCareGrantAsync(2, regB.Id, profileDentistB.Id, adminB.Id, utcNow, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        var syntheticCareGrantA = await dbContext.ClinicPatientCareGrants
+            .AsNoTracking()
+            .FirstAsync(g => g.ClinicId == 1 && g.PatientRegistrationId == regA.Id && g.DentistProfileId == profileDentistA.Id && g.Status == CareGrantStatus.Active, cancellationToken);
+        await EnsureSyntheticEncounterCaseAsync(1, regA.Id, profileDentistA.Id, syntheticCareGrantA.Id, utcNow, cancellationToken);
     }
 
     private async Task EnsureClinicAsync(
@@ -383,5 +388,78 @@ public sealed class SyntheticSeeder(
             GrantedAtUtc = utcNow,
             Version = 1
         });
+    }
+
+    private async Task EnsureSyntheticEncounterCaseAsync(
+        int clinicId,
+        Guid patientRegistrationId,
+        Guid dentistProfileId,
+        Guid careGrantId,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken)
+    {
+        var exists = await dbContext.Encounters.AnyAsync(
+            x => x.ClinicId == clinicId && x.PatientRegistrationId == patientRegistrationId,
+            cancellationToken);
+        if (exists)
+            return;
+
+        var encounter = new Encounter
+        {
+            Id = Guid.NewGuid(),
+            ClinicId = clinicId,
+            PatientRegistrationId = patientRegistrationId,
+            OwningDentistId = dentistProfileId,
+            CareGrantId = careGrantId,
+            Status = EncounterWorkflowStatus.Draft,
+            Version = 1,
+            CreatedAtUtc = utcNow,
+            UpdatedAtUtc = utcNow
+        };
+        dbContext.Encounters.Add(encounter);
+
+        var revision = new EncounterRevision
+        {
+            Id = Guid.NewGuid(),
+            EncounterId = encounter.Id,
+            RevisionNumber = 1,
+            SourceState = EncounterWorkflowStatus.Draft,
+            Findings = "Synthetic academic encounter fixture",
+            PatientInstructions = "Synthetic instructions only - no clinical guidance",
+            AuthorDentistId = dentistProfileId,
+            ContentHash = "synthetic-academic-placeholder",
+            ExpectedVersion = 1,
+            CreatedAtUtc = utcNow
+        };
+        dbContext.EncounterRevisions.Add(revision);
+
+        var prescription = new PrescriptionDraft
+        {
+            Id = Guid.NewGuid(),
+            EncounterId = encounter.Id,
+            RevisionId = revision.Id,
+            Status = EncounterWorkflowStatus.Draft,
+            AuthorDentistId = dentistProfileId,
+            ClinicianNotes = "Synthetic academic prescription fixture",
+            Version = 1,
+            ContentHash = "synthetic-academic-placeholder",
+            UpdatedAtUtc = utcNow
+        };
+        dbContext.PrescriptionDrafts.Add(prescription);
+
+        dbContext.ClinicianMedicationLines.Add(new ClinicianMedicationLine
+        {
+            Id = Guid.NewGuid(),
+            PrescriptionDraftId = prescription.Id,
+            LineOrder = 1,
+            SyntheticMedicationCode = "SYN-ACADEMIC-001",
+            SyntheticMedicationName = "Synthetic Academic Placeholder",
+            Dose = "",
+            Frequency = "",
+            Duration = "",
+            Route = "",
+            Instructions = "No real medication or protocol"
+        });
+        await dbContext.SaveChangesAsync(cancellationToken);
     }
 }
