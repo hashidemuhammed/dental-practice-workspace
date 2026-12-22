@@ -90,11 +90,76 @@ public sealed class ApprovalSnapshot
     public Guid PrescriptionDraftId { get; set; }
     public Guid AuthorizedDentistId { get; set; }
     public string ReviewedHash { get; set; } = string.Empty;
+    public int? HashSchemeVersion { get; set; }
+    public string? ContentSnapshotJson { get; set; }
+    public string? ContentDigest { get; set; }
     public DateTimeOffset ApprovedAtUtc { get; set; }
 
     public Encounter? Encounter { get; set; }
     public EncounterRevision? Revision { get; set; }
     public PrescriptionDraft? PrescriptionDraft { get; set; }
+}
+
+public enum DocumentAssetStatus
+{
+    Queued = 1,
+    Processing = 2,
+    Ready = 3,
+    Failed = 4,
+    Superseded = 5
+}
+
+public enum DocumentRenderJobStatus
+{
+    Queued = 1,
+    Processing = 2,
+    Completed = 3,
+    Failed = 4
+}
+
+public sealed class DocumentAsset
+{
+    public Guid Id { get; set; }
+    public int ClinicId { get; set; }
+    public Guid ApprovalSnapshotId { get; set; }
+    public string TemplateVersion { get; set; } = string.Empty;
+    public string Locale { get; set; } = string.Empty;
+    public DocumentAssetStatus Status { get; set; } = DocumentAssetStatus.Queued;
+    public string? Digest { get; set; }
+    public long? ByteLength { get; set; }
+    public string PrivateKey { get; set; } = string.Empty;
+    public DateTimeOffset CreatedAtUtc { get; set; }
+    public DateTimeOffset? ReadyAtUtc { get; set; }
+
+    public Clinic? Clinic { get; set; }
+    public ApprovalSnapshot? ApprovalSnapshot { get; set; }
+}
+
+public sealed class DocumentRenderJob
+{
+    public Guid Id { get; set; }
+    public Guid DocumentAssetId { get; set; }
+    public DocumentRenderJobStatus Status { get; set; } = DocumentRenderJobStatus.Queued;
+    public int AttemptCount { get; set; }
+    public DateTimeOffset CreatedAtUtc { get; set; }
+    public DateTimeOffset UpdatedAtUtc { get; set; }
+    public DateTimeOffset? LeaseExpiresAtUtc { get; set; }
+    public string? LastErrorCode { get; set; }
+
+    public DocumentAsset? DocumentAsset { get; set; }
+}
+
+public sealed class AccessAudit
+{
+    public long Id { get; set; }
+    public int? ClinicId { get; set; }
+    public Guid? DocumentAssetId { get; set; }
+    public string ActorKey { get; set; } = string.Empty;
+    public string ActorRole { get; set; } = string.Empty;
+    public string Action { get; set; } = string.Empty;
+    public string Outcome { get; set; } = string.Empty;
+    public string CorrelationId { get; set; } = string.Empty;
+    public DateTimeOffset OccurredAtUtc { get; set; }
 }
 
 public sealed class AmendmentLink

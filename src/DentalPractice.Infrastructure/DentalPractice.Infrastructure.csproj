@@ -4,5 +4,31 @@
     <ProjectReference Include="../DentalPractice.Application/DentalPractice.Application.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
+    <PackageReference Include="QuestPDF" Version="2026.9.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="Fonts\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(OS)' == 'Windows_NT'">
+    <Content Include="$(NuGetPackageRoot)questpdf/2026.9.2/runtimes/win-x64/native/*"
+             Link="runtimes/win-x64/native/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(OS)' != 'Windows_NT'">
+    <Content Include="$(NuGetPackageRoot)questpdf/2026.9.2/runtimes/linux-x64/native/*"
+             Link="runtimes/linux-x64/native/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="$(NuGetPackageRoot)questpdf/2026.9.2/LICENSE.md"
+             Link="ThirdPartyLicenses/QuestPDF-LICENSE.md"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(NuGetPackageRoot)questpdf/2026.9.2/ExternalDependencyLicenses/**/*"
+             Link="ThirdPartyLicenses/QuestPDF/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

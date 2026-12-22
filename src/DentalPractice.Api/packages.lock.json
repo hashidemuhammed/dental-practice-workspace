@@ -303,6 +303,11 @@
         "resolved": "13.0.4",
         "contentHash": "pdgNNMai3zv51W5aq268sujXUyx7SNdE2bj1wZcWjAQrKMFZV260lbqYop1d2GM67JI1huLRwxo9ZqnfF/lC6A=="
       },
+      "QuestPDF": {
+        "type": "Transitive",
+        "resolved": "2026.9.2",
+        "contentHash": "Nc7nvV/CmL/lonuw1mTQbiETfU7EZoM2kZ9YRgdbC5VivVjxsMHPJ18g4t5FMx/jUGh6XpJXFfW1rFWvAYOeTg=="
+      },
       "System.ClientModel": {
         "type": "Transitive",
         "resolved": "1.8.0",
@@ -411,7 +416,8 @@
           "DentalPractice.Application": "[1.0.0, )",
           "DentalPractice.Domain": "[1.0.0, )",
           "Microsoft.AspNetCore.Identity.EntityFrameworkCore": "[10.0.16, )",
-          "Microsoft.EntityFrameworkCore.SqlServer": "[10.0.16, )"
+          "Microsoft.EntityFrameworkCore.SqlServer": "[10.0.16, )",
+          "QuestPDF": "[2026.9.2, )"
         }
       }
     }

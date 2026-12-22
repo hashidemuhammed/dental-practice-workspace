@@ -1,13 +1,17 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using DentalPractice.Application;
+using DentalPractice.Api.HostedServices;
 using DentalPractice.Domain;
 using DentalPractice.Infrastructure;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace DentalPractice.Tests;
 
@@ -55,6 +59,27 @@ public sealed class Phase4EncounterWorkflowTests(DentalPracticeApiFactory factor
 
         command.CommandText = "SELECT COUNT(*) FROM sys.triggers WHERE name = 'TR_ApprovalSnapshots_Immutable';";
         Assert.Equal(1, Convert.ToInt32(await command.ExecuteScalarAsync()));
+    }
+
+    [Fact]
+    public async Task P05_I01_MigrationCreatesPrivateDocumentTablesAndAppendOnlyAuditTriggers()
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DentalPracticeDbContext>();
+        await db.Database.OpenConnectionAsync();
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES
+            WHERE TABLE_NAME IN ('DocumentAssets','DocumentRenderJobs','AccessAudits');
+            """;
+        Assert.Equal(3, Convert.ToInt32(await command.ExecuteScalarAsync()));
+
+        command.CommandText = """
+            SELECT COUNT(*) FROM sys.triggers
+            WHERE name IN ('TR_DocumentAssets_Immutable','TR_DocumentAssets_ClinicScope',
+                           'TR_DocumentRenderJobs_AppendOnly','TR_AccessAudits_AppendOnly');
+            """;
+        Assert.Equal(4, Convert.ToInt32(await command.ExecuteScalarAsync()));
     }
 
     [Fact]
@@ -328,6 +353,14 @@ public sealed class Phase4EncounterWorkflowTests(DentalPracticeApiFactory factor
         Assert.Equal(originalRevision.Id, amendmentLink.OriginalRevisionId);
         Assert.Equal(amendedPrescription.RevisionId, amendmentLink.NewRevisionId);
         Assert.Equal(originalSnapshot.Id, amendmentLink.OriginalApprovalSnapshotId);
+        using (var alternateDraft = await SendMutationAsync(
+            dentist,
+            HttpMethod.Post,
+            "/api/v1/prescriptions",
+            new CreatePrescriptionRequest(encounter.Id, originalRevision.Id, "Alternate draft", [CompleteLine()]),
+            NewKey()))
+            Assert.Equal(HttpStatusCode.Conflict, alternateDraft.StatusCode);
+
         using (var patient = await LoginClientAsync(SyntheticFixtures.PatientClinicALogin))
         using (var patientRead = await patient.GetAsync($"/api/v1/encounters/{encounter.Id}"))
         {
@@ -344,10 +377,188 @@ public sealed class Phase4EncounterWorkflowTests(DentalPracticeApiFactory factor
         Assert.Equal(2, encounter.Prescriptions.Count(x => x.Status == nameof(EncounterWorkflowStatus.Approved)));
     }
 
-    private async Task<EncounterDto> CreateEncounterAsync(HttpClient dentist, Guid patientRegistrationId, string key)
+    [Fact]
+    public async Task P04_GAP_002_P05_F01_P05_F02_P05_S01_ApprovedSnapshotRendersAndDownloadsForScopedAccess()
+    {
+        Assert.Contains(factory.Services.GetServices<IHostedService>(), service => service is DocumentRenderWorker);
+        using var dentist = await LoginClientAsync(SyntheticFixtures.ClinicADentistLogin);
+        var (registrationId, _) = await SeededRegistrationScopeAsync();
+        var glyphSamples = "കൂട്ടക്ഷരങ്ങൾ; സ്ത്രം, ക്ഷ, ന്ത, ക്ക, ള്ള; ചിഹ്നങ്ങൾ: കി, കീ, കു, കൂ, കെ, കേ, കൈ, കൊ, കോ; ചില്ലുകൾ: ൺ, ൻ, ർ, ൽ, ൾ; English + മലയാളം; numerals 1234567890.";
+        var longWrappingText = string.Join(" ", Enumerable.Repeat(
+            $"Synthetic long wrapping sample with English and Malayalam {glyphSamples}",
+            12));
+        var encounter = await CreateEncounterAsync(
+            dentist,
+            registrationId,
+            NewKey(),
+            $"Synthetic findings for layout verification: {glyphSamples} {longWrappingText}",
+            $"Synthetic instructions for wrapping only: {longWrappingText}");
+        var revision = encounter.Revisions.Single();
+        var prescription = await CreatePrescriptionAsync(
+            dentist,
+            encounter,
+            revision,
+            CompleteLine(
+                name: $"Synthetic placeholder | മലയാളം {glyphSamples}",
+                instructions: $"Synthetic-only line | English + മലയാളം {glyphSamples}"));
+        encounter = await ReviewAndApproveAsync(dentist, encounter.Id, prescription, NewKey());
+        prescription = encounter.Prescriptions.Single();
+        var snapshot = Assert.Single(encounter.ApprovalSnapshots);
+        var auditStart = DateTimeOffset.UtcNow;
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DentalPracticeDbContext>();
+        var storedSnapshot = await db.ApprovalSnapshots.AsNoTracking().SingleAsync(x => x.Id == snapshot.Id);
+        Assert.Equal(1, storedSnapshot.HashSchemeVersion);
+        Assert.NotNull(storedSnapshot.ContentSnapshotJson);
+        Assert.Contains("കൂട്ട", storedSnapshot.ContentSnapshotJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("???", storedSnapshot.ContentSnapshotJson, StringComparison.Ordinal);
+        using var snapshotContent = JsonDocument.Parse(storedSnapshot.ContentSnapshotJson);
+        Assert.Contains(
+            glyphSamples,
+            snapshotContent.RootElement.GetProperty("findings").GetString(),
+            StringComparison.Ordinal);
+        Assert.Equal(
+            Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(storedSnapshot.ContentSnapshotJson!))),
+            storedSnapshot.ContentDigest);
+        using (var blockedEdit = await SendMutationAsync(
+            dentist,
+            HttpMethod.Put,
+            $"/api/v1/prescriptions/{prescription.Id}/draft",
+            new UpdatePrescriptionDraftRequest(
+                prescription.Version,
+                "Synthetic attempted post-approval edit",
+                [CompleteLine(name: "Synthetic attempted edit")]),
+            NewKey()))
+            Assert.Equal(HttpStatusCode.Conflict, blockedEdit.StatusCode);
+
+        var asset = await db.DocumentAssets.AsNoTracking().SingleAsync(x => x.ApprovalSnapshotId == snapshot.Id);
+        Assert.Equal(DocumentAssetStatus.Queued, asset.Status);
+        Assert.Single(await db.DocumentRenderJobs.AsNoTracking().Where(x => x.DocumentAssetId == asset.Id).ToListAsync());
+
+        using var render = await dentist.PostAsJsonAsync(
+            $"/api/v1/approved-prescriptions/{prescription.Id}/render",
+            new RenderApprovedPrescriptionRequest());
+        Assert.True(render.StatusCode is HttpStatusCode.Accepted or HttpStatusCode.OK,
+            $"Render request returned {(int)render.StatusCode}: {await render.Content.ReadAsStringAsync()}");
+
+        DocumentStatusDto? status = null;
+        for (var attempt = 0; attempt < 40; attempt++)
+        {
+            using var statusResponse = await dentist.GetAsync($"/api/v1/documents/{asset.Id}/status");
+            Assert.Equal(HttpStatusCode.OK, statusResponse.StatusCode);
+            status = await statusResponse.Content.ReadFromJsonAsync<DocumentStatusDto>(WebJson);
+            if (status?.Status == nameof(DocumentAssetStatus.Ready))
+                break;
+            await Task.Delay(TimeSpan.FromMilliseconds(250));
+        }
+
+        Assert.NotNull(status);
+        var jobInfo = await db.DocumentRenderJobs.AsNoTracking()
+            .Where(x => x.DocumentAssetId == asset.Id)
+            .Select(x => new { x.Status, x.AttemptCount, x.LastErrorCode })
+            .SingleAsync();
+        Assert.True(status.Status == nameof(DocumentAssetStatus.Ready),
+            $"Expected a ready PDF, got asset={status.Status}, job={jobInfo.Status}, attempts={jobInfo.AttemptCount}, error={jobInfo.LastErrorCode}.");
+        Assert.NotNull(status.Digest);
+        using (var statusResponse = await dentist.GetAsync($"/api/v1/documents/{asset.Id}/status"))
+        {
+            var statusJson = await statusResponse.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("PrivateKey", statusJson, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Findings", statusJson, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(glyphSamples, statusJson, StringComparison.Ordinal);
+        }
+
+        using var download = await dentist.GetAsync($"/api/v1/documents/{asset.Id}/download");
+        var bilingualPdf = await AssertSecurePdfDownloadAsync(download, status.Digest);
+
+        using var patient = await LoginClientAsync(SyntheticFixtures.PatientClinicALogin);
+        using var patientList = await patient.GetAsync("/api/v1/patient/documents");
+        Assert.Equal(HttpStatusCode.OK, patientList.StatusCode);
+        var patientDocuments = await patientList.Content.ReadFromJsonAsync<List<PatientDocumentDto>>(WebJson);
+        Assert.Contains(patientDocuments!, x => x.Id == asset.Id);
+        Assert.All(patientDocuments!, item => Assert.Equal(nameof(DocumentAssetStatus.Ready), item.Status));
+
+        using var englishRender = await dentist.PostAsJsonAsync(
+            $"/api/v1/approved-prescriptions/{prescription.Id}/render",
+            new RenderApprovedPrescriptionRequest("en"),
+            WebJson);
+        Assert.True(englishRender.StatusCode is HttpStatusCode.Accepted or HttpStatusCode.OK,
+            $"English render request returned {(int)englishRender.StatusCode}: {await englishRender.Content.ReadAsStringAsync()}");
+        var englishQueuedStatus = await englishRender.Content.ReadFromJsonAsync<DocumentStatusDto>(WebJson);
+        Assert.NotNull(englishQueuedStatus);
+
+        DocumentStatusDto? englishStatus = null;
+        for (var attempt = 0; attempt < 40; attempt++)
+        {
+            using var englishStatusResponse = await dentist.GetAsync($"/api/v1/documents/{englishQueuedStatus.Id}/status");
+            Assert.Equal(HttpStatusCode.OK, englishStatusResponse.StatusCode);
+            englishStatus = await englishStatusResponse.Content.ReadFromJsonAsync<DocumentStatusDto>(WebJson);
+            if (englishStatus?.Status == nameof(DocumentAssetStatus.Ready))
+                break;
+            await Task.Delay(TimeSpan.FromMilliseconds(250));
+        }
+
+        Assert.NotNull(englishStatus);
+        Assert.Equal("en", englishStatus.Locale);
+        Assert.Equal(nameof(DocumentAssetStatus.Ready), englishStatus.Status);
+        using var englishDownload = await dentist.GetAsync($"/api/v1/documents/{englishStatus.Id}/download");
+        var englishPdf = await AssertSecurePdfDownloadAsync(englishDownload, englishStatus.Digest);
+        Assert.NotEqual(Convert.ToHexStringLower(SHA256.HashData(bilingualPdf)), Convert.ToHexStringLower(SHA256.HashData(englishPdf)));
+
+        using (var patientDocumentsResponse = await patient.GetAsync("/api/v1/patient/documents"))
+        {
+            var owningPatientDocuments = await patientDocumentsResponse.Content.ReadFromJsonAsync<List<PatientDocumentDto>>(WebJson);
+            Assert.Contains(owningPatientDocuments!, item => item.Id == asset.Id && item.Locale == "en-ml");
+            Assert.Contains(owningPatientDocuments!, item => item.Id == englishStatus.Id && item.Locale == "en");
+        }
+
+        using var otherPatient = await LoginClientAsync(SyntheticFixtures.PatientClinicBLogin);
+        using (var otherPatientList = await otherPatient.GetAsync("/api/v1/patient/documents"))
+        {
+            Assert.Equal(HttpStatusCode.OK, otherPatientList.StatusCode);
+            var otherDocuments = await otherPatientList.Content.ReadFromJsonAsync<List<PatientDocumentDto>>(WebJson);
+            Assert.DoesNotContain(otherDocuments!, item => item.Id == asset.Id || item.Id == englishStatus.Id);
+        }
+
+        using var receptionist = await LoginClientAsync(SyntheticFixtures.ClinicAReceptionistLogin);
+        using var deniedDownload = await receptionist.GetAsync($"/api/v1/documents/{asset.Id}/download");
+        Assert.Equal(HttpStatusCode.NotFound, deniedDownload.StatusCode);
+        var deniedBody = await deniedDownload.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(glyphSamples, deniedBody, StringComparison.Ordinal);
+        Assert.DoesNotContain(storedSnapshot.ContentSnapshotJson!, deniedBody, StringComparison.Ordinal);
+
+        var guessedId = Guid.NewGuid();
+        using var guessedStatus = await dentist.GetAsync($"/api/v1/documents/{guessedId}/status");
+        Assert.Equal(HttpStatusCode.NotFound, guessedStatus.StatusCode);
+        var guessedBody = await guessedStatus.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(glyphSamples, guessedBody, StringComparison.Ordinal);
+        Assert.DoesNotContain(storedSnapshot.ContentSnapshotJson!, guessedBody, StringComparison.Ordinal);
+
+        var allowedAndDeniedAudits = await db.AccessAudits.AsNoTracking()
+            .Where(x => x.OccurredAtUtc >= auditStart
+                && (x.DocumentAssetId == asset.Id || x.DocumentAssetId == englishStatus.Id || x.DocumentAssetId == guessedId))
+            .ToListAsync();
+        Assert.Contains(allowedAndDeniedAudits, row => row.Outcome == "Allowed");
+        Assert.Contains(allowedAndDeniedAudits, row => row.Outcome == "Denied");
+        var auditText = string.Join("|", allowedAndDeniedAudits.SelectMany(row => new[]
+        {
+            row.ActorKey, row.ActorRole, row.Action, row.Outcome, row.CorrelationId
+        }));
+        Assert.DoesNotContain(glyphSamples, auditText, StringComparison.Ordinal);
+        Assert.DoesNotContain("PrivateKey", auditText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(storedSnapshot.ContentSnapshotJson!, auditText, StringComparison.Ordinal);
+    }
+
+    private async Task<EncounterDto> CreateEncounterAsync(
+        HttpClient dentist,
+        Guid patientRegistrationId,
+        string key,
+        string findings = "Synthetic academic findings",
+        string instructions = "Synthetic academic instructions")
     {
         using var response = await SendMutationAsync(dentist, HttpMethod.Post, "/api/v1/encounters",
-            new CreateEncounterRequest(1, patientRegistrationId, "Synthetic academic findings", "Synthetic academic instructions"), key);
+            new CreateEncounterRequest(1, patientRegistrationId, findings, instructions), key);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<EncounterDto>(WebJson))!;
     }
@@ -356,7 +567,8 @@ public sealed class Phase4EncounterWorkflowTests(DentalPracticeApiFactory factor
     {
         using var response = await SendMutationAsync(dentist, HttpMethod.Post, "/api/v1/prescriptions",
             new CreatePrescriptionRequest(encounter.Id, revision.Id, "Synthetic academic clinician note", [line]), NewKey());
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.True(response.StatusCode == HttpStatusCode.Created,
+            $"Prescription creation returned {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
         return (await response.Content.ReadFromJsonAsync<EncounterDto>(WebJson))!.Prescriptions.Single();
     }
 
@@ -429,8 +641,26 @@ public sealed class Phase4EncounterWorkflowTests(DentalPracticeApiFactory factor
         return await client.SendAsync(request);
     }
 
-    private static MedicationLineRequest CompleteLine(string code = "SYN-ACADEMIC-001", string name = "Synthetic academic placeholder", string dose = "Synthetic academic dose")
-        => new(1, code, name, dose, "Synthetic academic frequency", "Synthetic academic duration", "Synthetic academic route", "No real drug or protocol");
+    private static MedicationLineRequest CompleteLine(
+        string code = "SYN-ACADEMIC-001",
+        string name = "Synthetic academic placeholder",
+        string dose = "Synthetic academic dose",
+        string instructions = "No real drug or protocol")
+        => new(1, code, name, dose, "Synthetic academic frequency", "Synthetic academic duration", "Synthetic academic route", instructions);
+
+    private static async Task<byte[]> AssertSecurePdfDownloadAsync(HttpResponseMessage response, string? expectedDigest)
+    {
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("application/pdf", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("no-store", response.Headers.CacheControl?.ToString() ?? "", StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("nosniff", response.Headers.GetValues("X-Content-Type-Options").Single());
+        Assert.Equal("attachment", response.Content.Headers.ContentDisposition?.DispositionType);
+        var pdf = await response.Content.ReadAsByteArrayAsync();
+        Assert.True(pdf.AsSpan().StartsWith("%PDF-"u8));
+        Assert.Equal(pdf.LongLength, response.Content.Headers.ContentLength ?? -1);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(pdf)), expectedDigest);
+        return pdf;
+    }
 
     private static string NewKey() => $"p04-{Guid.NewGuid():N}";
 }

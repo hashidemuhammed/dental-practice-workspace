@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { CSRF_HEADER_VALUE } from "../../lib/api-config";
+import { DentistProtectedDocuments, type DentistApprovalReference } from "./DentistProtectedDocuments";
 
 type Props = { clinicId: number; clinicName: string; onAccessDenied: (status: number, message: string) => void };
 
@@ -33,6 +34,7 @@ export function DentistEncounterPanel({ clinicId, clinicName, onAccessDenied }: 
   const [selectedId, setSelectedId] = useState("");
   const [encounters, setEncounters] = useState<EncounterRow[]>([]);
   const [chart, setChart] = useState<any>(null);
+  const [loadedPatientId, setLoadedPatientId] = useState("");
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -67,6 +69,7 @@ export function DentistEncounterPanel({ clinicId, clinicName, onAccessDenied }: 
     abortRef.current = controller;
     const requestId = ++requestRef.current;
     setEncounters([]); setChart(null); setStatus(""); setError("");
+    setLoadedPatientId("");
     if (!selectedId) { setLoading(false); return; }
     setLoading(true);
     void (async () => {
@@ -85,8 +88,10 @@ export function DentistEncounterPanel({ clinicId, clinicName, onAccessDenied }: 
           setEncounters([]); setChart(null);
           return;
         }
-        setEncounters(await encResp.json());
+        const nextEncounters: EncounterRow[] = await encResp.json();
+        setEncounters(nextEncounters);
         setChart(await chartResp.json());
+        setLoadedPatientId(selectedId);
       } catch (caught) {
         if (controller.signal.aborted) return;
         setEncounters([]); setChart(null); setError("Unable to load encounter workspace (HTTP status unavailable; network_error).");
@@ -137,6 +142,15 @@ export function DentistEncounterPanel({ clinicId, clinicName, onAccessDenied }: 
   const prescription = [...(latest?.prescriptions ?? [])].sort((a, b) =>
     Date.parse(b.updatedAtUtc) - Date.parse(a.updatedAtUtc) || b.version - a.version || b.id.localeCompare(a.id)
   )[0];
+  const approvedDocuments = useMemo<DentistApprovalReference[]>(
+    () => (latest?.approvalSnapshots ?? []).map((snapshot: any) => ({
+      snapshotId: snapshot.id,
+      prescriptionId: snapshot.prescriptionDraftId,
+      revisionNumber: latest?.revisions?.find((revision: any) => revision.id === snapshot.revisionId)?.revisionNumber ?? 0,
+      superseded: (latest?.amendmentLinks ?? []).some((link: any) => link.originalApprovalSnapshotId === snapshot.id)
+    })),
+    [latest]
+  );
   const allergyConflict = chart?.allergyContext?.records?.some((r: any) => r.assertionType === "NoKnownAllergies" && r.verificationState === "Verified")
     && chart?.allergyContext?.records?.some((r: any) => r.assertionType === "Allergy" && r.verificationState === "Unverified");
 
@@ -239,6 +253,14 @@ export function DentistEncounterPanel({ clinicId, clinicName, onAccessDenied }: 
             {!latest?.revisions?.length && !latest?.approvalSnapshots?.length && !latest?.amendmentLinks?.length && <p className="muted">No encounter versions yet.</p>}
           </div>
         </div>
+        {selectedId && loadedPatientId === selectedId && approvedDocuments.length > 0 && (
+          <DentistProtectedDocuments
+            key={selectedId}
+            selectedPatientId={selectedId}
+            approvals={approvedDocuments}
+            onAccessDenied={onAccessDenied}
+          />
+        )}
       </div>
     </section>
   );

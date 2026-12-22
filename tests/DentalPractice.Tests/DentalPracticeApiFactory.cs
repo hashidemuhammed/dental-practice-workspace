@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace DentalPractice.Tests;
 
@@ -22,6 +23,12 @@ public sealed class DentalPracticeApiFactory : WebApplicationFactory<Program>, I
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        builder.ConfigureLogging(logging =>
+        {
+            logging.ClearProviders();
+            logging.AddConsole();
+            logging.SetMinimumLevel(LogLevel.Warning);
+        });
         builder.UseSetting("DentalMode", "synthetic-only");
         builder.UseSetting("ConnectionStrings:Clinic", _connectionString);
         builder.UseSetting("Jwt:SigningKey", SigningKey);

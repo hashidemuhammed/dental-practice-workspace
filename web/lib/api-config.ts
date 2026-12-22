@@ -39,6 +39,16 @@ export function computeCookieMaxAgeSeconds(expiresAtUtc?: string): number {
   return seconds > 0 ? seconds : 60;
 }
 
+const UUID_ROUTE = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+const P05_DOWNLOAD_PATTERN = new RegExp(`^documents/${UUID_ROUTE}/download$`);
+
+const P05_PROXY_ROUTES: readonly { method: string; pattern: RegExp }[] = [
+  { method: "POST", pattern: new RegExp(`^approved-prescriptions/${UUID_ROUTE}/render$`) },
+  { method: "GET", pattern: new RegExp(`^documents/${UUID_ROUTE}/status$`) },
+  { method: "GET", pattern: /^patient\/documents$/ },
+  { method: "GET", pattern: P05_DOWNLOAD_PATTERN }
+];
+
 const ALLOWED_PROXY_PATTERNS: readonly RegExp[] = [
   /^session$/,
   /^foundation\/summary$/,
@@ -67,7 +77,8 @@ const ALLOWED_PROXY_PATTERNS: readonly RegExp[] = [
   /^clinic-patients\/[0-9a-fA-F-]+\/(demographics|chart)$/,
   /^patient\/registrations$/,
   /^patient\/history-reports$/,
-  /^chart\/[0-9a-fA-F-]+\/(verify|history)$/
+  /^chart\/[0-9a-fA-F-]+\/(verify|history)$/,
+  ...P05_PROXY_ROUTES.map(route => route.pattern)
 ];
 
 const PUBLIC_GET_PATTERNS: readonly RegExp[] = [
@@ -92,7 +103,7 @@ const DISALLOWED_GEO_QUERY_PARAMS = new Set([
   "userlocation"
 ]);
 
-export function resolveSafeBackendPath(segments: string[] | undefined): string | null {
+export function resolveSafeBackendPath(segments: string[] | undefined, method?: string): string | null {
   if (!segments || segments.length === 0) return null;
 
   for (const segment of segments) {
@@ -106,7 +117,20 @@ export function resolveSafeBackendPath(segments: string[] | undefined): string |
     return null;
   }
 
+  const p05Route = P05_PROXY_ROUTES.find(route => route.pattern.test(joined));
+  if (p05Route && method && p05Route.method !== method) {
+    return null;
+  }
+
   return `/api/v1/${joined}`;
+}
+
+export function isProtectedDocumentDownload(segments: string[] | undefined): boolean {
+  return Boolean(segments && P05_DOWNLOAD_PATTERN.test(segments.join("/")));
+}
+
+export function isProtectedDocumentProxyPath(segments: string[] | undefined): boolean {
+  return Boolean(segments && P05_PROXY_ROUTES.some(route => route.pattern.test(segments.join("/"))));
 }
 
 export function isPublicProxyRequest(method: string, segments: string[] | undefined): boolean {

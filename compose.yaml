@@ -29,14 +29,30 @@ services:
       DentalMode: synthetic-only
       JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in local .env (min 32 bytes)}
       ConnectionStrings__Clinic: "Server=db;Database=DentalPracticeDemo;User ID=sa;Password=${MSSQL_SA_PASSWORD:?Set a local synthetic SQL Server password in .env};Encrypt=True;TrustServerCertificate=True;Connect Timeout=3"
+      PrivateDocumentStorage__RootPath: /app/private-documents
     ports: [ "127.0.0.1:8000:8080" ]
+    volumes: [ document-data:/app/private-documents ]
     depends_on:
       migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: [ CMD, curl, --fail, --silent, http://127.0.0.1:8080/health/ready ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
   web:
     build: ./web
     environment:
       DENTAL_API_ORIGIN: http://api:8080
     ports: [ "127.0.0.1:3000:3000" ]
-    depends_on: [ api ]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: [ CMD, node, -e, "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))" ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
 volumes:
   sql-data:
+  document-data:

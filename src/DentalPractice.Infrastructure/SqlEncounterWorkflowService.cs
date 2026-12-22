@@ -2,6 +2,8 @@ using System.Data;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Unicode;
 using System.Text.Json;
 using DentalPractice.Application;
 using DentalPractice.Domain;
@@ -13,6 +15,13 @@ namespace DentalPractice.Infrastructure;
 public sealed class SqlEncounterWorkflowService(DentalPracticeDbContext db, IScopeAuthorizationService scopeAuth) : IEncounterWorkflowService
 {
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions SnapshotJson = new(JsonSerializerDefaults.Web)
+    {
+        Encoder = JavaScriptEncoder.Create(UnicodeRanges.BasicLatin, UnicodeRanges.Malayalam)
+    };
+    private const int ApprovalContentSchemaVersion = 1;
+    private const string DocumentTemplateVersion = "p05-v1";
+    private const string DocumentLocale = "en-ml";
 
     public Task<EncounterOperationResult> CreateEncounterAsync(ClaimsPrincipal user, CreateEncounterRequest r, string key, string correlationId, CancellationToken ct)
         => MutateAsync(user, r.ClinicId, r.PatientRegistrationId, key, "CreateEncounter", r, ct, async actor =>
@@ -79,6 +88,10 @@ public sealed class SqlEncounterWorkflowService(DentalPracticeDbContext db, ISco
         var liveEncounter = await db.Encounters.FirstAsync(x => x.Id == encounter.Id, ct);
         if (liveEncounter.Status == EncounterWorkflowStatus.Approved) return await ConflictAsync(tx, "approved_encounter_requires_amend");
         var revision = await db.EncounterRevisions.FirstAsync(x => x.Id == r.RevisionId, ct);
+        var latestRevisionId = await db.EncounterRevisions.Where(x => x.EncounterId == encounter.Id).OrderByDescending(x => x.RevisionNumber).Select(x => x.Id).FirstAsync(ct);
+        if (revision.Id != latestRevisionId || revision.SourceState != EncounterWorkflowStatus.Draft || revision.ExpectedVersion != liveEncounter.Version
+            || await db.ApprovalSnapshots.AnyAsync(x => x.RevisionId == revision.Id, ct))
+            return await ConflictAsync(tx, "approved_revision_requires_amend");
         var prescription = new PrescriptionDraft { Id = Guid.NewGuid(), EncounterId = encounter.Id, RevisionId = revision.Id, Status = EncounterWorkflowStatus.Draft, AuthorDentistId = actor.Dentist.Id, ClinicianNotes = r.ClinicianNotes?.Trim() ?? "", Version = 1, UpdatedAtUtc = DateTimeOffset.UtcNow };
         liveEncounter.Version++;
         liveEncounter.UpdatedAtUtc = DateTimeOffset.UtcNow;
@@ -114,6 +127,8 @@ public sealed class SqlEncounterWorkflowService(DentalPracticeDbContext db, ISco
         var revision = await db.EncounterRevisions.FirstAsync(x => x.Id == live.RevisionId, ct);
         if (live.Version != r.ExpectedVersion) return await ConflictAsync(tx, "prescription_version_stale");
         if (live.Status == EncounterWorkflowStatus.Approved) return await ConflictAsync(tx, "approved_prescription_requires_amend");
+        if (await db.ApprovalSnapshots.AnyAsync(x => x.RevisionId == revision.Id, ct))
+            return await ConflictAsync(tx, "approved_revision_requires_amend");
         live.ClinicianNotes = r.ClinicianNotes?.Trim() ?? ""; live.Status = EncounterWorkflowStatus.Draft; live.Version++; live.UpdatedAtUtc = DateTimeOffset.UtcNow;
         liveEncounter.Status = EncounterWorkflowStatus.Draft; liveEncounter.Version++; liveEncounter.UpdatedAtUtc = live.UpdatedAtUtc;
         revision.SourceState = EncounterWorkflowStatus.Draft;
@@ -160,10 +175,32 @@ public sealed class SqlEncounterWorkflowService(DentalPracticeDbContext db, ISco
             return await ConflictAsync(tx, "reviewed_hash_stale");
         var existing = await db.ApprovalSnapshots.FirstOrDefaultAsync(x => x.RevisionId == revision.Id && x.PrescriptionDraftId == live.Id, ct);
         if (existing is not null) { await tx.RollbackAsync(ct); return new EncounterOperationResult(200, null, await PayloadAsync(live.EncounterId, ct)); }
-        var snapshot = new ApprovalSnapshot { Id = Guid.NewGuid(), EncounterId = live.EncounterId, RevisionId = revision.Id, PrescriptionDraftId = live.Id, AuthorizedDentistId = actor.Dentist.Id, ReviewedHash = hash, ApprovedAtUtc = DateTimeOffset.UtcNow };
+        var now = DateTimeOffset.UtcNow;
+        var (snapshotJson, snapshotDigest) = await ApprovedContentSnapshotAsync(liveEncounter, revision, live, actor.Dentist.Id, ct);
+        var snapshot = new ApprovalSnapshot { Id = Guid.NewGuid(), EncounterId = live.EncounterId, RevisionId = revision.Id, PrescriptionDraftId = live.Id, AuthorizedDentistId = actor.Dentist.Id, ReviewedHash = hash, HashSchemeVersion = ApprovalContentSchemaVersion, ContentSnapshotJson = snapshotJson, ContentDigest = snapshotDigest, ApprovedAtUtc = now };
         db.ApprovalSnapshots.Add(snapshot);
         live.Status = EncounterWorkflowStatus.Approved; liveEncounter.Status = EncounterWorkflowStatus.Approved; revision.SourceState = EncounterWorkflowStatus.Approved;
         liveEncounter.Version++; liveEncounter.UpdatedAtUtc = snapshot.ApprovedAtUtc;
+        var documentAsset = new DocumentAsset
+        {
+            Id = Guid.NewGuid(),
+            ClinicId = liveEncounter.ClinicId,
+            ApprovalSnapshotId = snapshot.Id,
+            TemplateVersion = DocumentTemplateVersion,
+            Locale = DocumentLocale,
+            Status = DocumentAssetStatus.Queued,
+            PrivateKey = $"{Guid.NewGuid():N}.pdf",
+            CreatedAtUtc = now
+        };
+        db.DocumentAssets.Add(documentAsset);
+        db.DocumentRenderJobs.Add(new DocumentRenderJob
+        {
+            Id = Guid.NewGuid(),
+            DocumentAssetId = documentAsset.Id,
+            Status = DocumentRenderJobStatus.Queued,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        });
         await db.SaveChangesAsync(ct);
         await AuditAsync(liveEncounter.ClinicId, actor.PrincipalId, "PrescriptionApproved", "ApprovalSnapshot", snapshot.Id.ToString(), "Success", $"PrescriptionApproved;v={live.Version};hash={hash[..12]}", correlationId, ct);
         await SaveIdempotencyAsync(actor.PrincipalId, "ApprovePrescription", key, HashRequest(r, prescriptionId), live.Id.ToString(), 200, SerializePayload(await PayloadAsync(live.EncounterId, ct)), ct);
@@ -319,6 +356,58 @@ public sealed class SqlEncounterWorkflowService(DentalPracticeDbContext db, ISco
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(canonical))));
     }
 
+    private async Task<(string Json, string Digest)> ApprovedContentSnapshotAsync(Encounter encounter, EncounterRevision revision, PrescriptionDraft prescription, Guid authorizedDentistId, CancellationToken ct)
+    {
+        var lines = await db.ClinicianMedicationLines.AsNoTracking()
+            .Where(x => x.PrescriptionDraftId == prescription.Id)
+            .OrderBy(x => x.LineOrder)
+            .Select(x => new ApprovedMedicationLine(
+                x.LineOrder, x.SyntheticMedicationCode, x.SyntheticMedicationName, x.Dose,
+                x.Frequency, x.Duration, x.Route, x.Instructions))
+            .ToListAsync(ct);
+
+        var content = new ApprovedPrescriptionContent(
+            ApprovalContentSchemaVersion,
+            encounter.ClinicId,
+            encounter.Id,
+            encounter.PatientRegistrationId,
+            revision.Id,
+            revision.RevisionNumber,
+            prescription.Id,
+            authorizedDentistId,
+            revision.Findings,
+            revision.PatientInstructions,
+            prescription.ClinicianNotes,
+            lines);
+        var json = JsonSerializer.Serialize(content, SnapshotJson);
+        var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
+        return (json, digest);
+    }
+
+    private sealed record ApprovedPrescriptionContent(
+        int SchemaVersion,
+        int ClinicId,
+        Guid EncounterId,
+        Guid PatientRegistrationId,
+        Guid RevisionId,
+        int RevisionNumber,
+        Guid PrescriptionDraftId,
+        Guid AuthorizedDentistId,
+        string Findings,
+        string PatientInstructions,
+        string ClinicianNotes,
+        IReadOnlyList<ApprovedMedicationLine> Lines);
+
+    private sealed record ApprovedMedicationLine(
+        int LineOrder,
+        string? SyntheticMedicationCode,
+        string? SyntheticMedicationName,
+        string? Dose,
+        string? Frequency,
+        string? Duration,
+        string? Route,
+        string? Instructions);
+
     private async Task<EncounterDto?> PayloadAsync(Guid encounterId, CancellationToken ct)
     {
         var e = await db.Encounters.AsNoTracking().FirstOrDefaultAsync(x => x.Id == encounterId, ct);
@@ -438,6 +527,8 @@ public sealed class SqlEncounterWorkflowService(DentalPracticeDbContext db, ISco
         var revision = await db.EncounterRevisions.FirstAsync(x => x.Id == live.RevisionId, ct);
         if (live.Version != r.ExpectedVersion) return await ConflictAsync(tx, "prescription_version_stale");
         if (live.Status == EncounterWorkflowStatus.Approved) return await ConflictAsync(tx, "already_approved");
+        if (await db.ApprovalSnapshots.AnyAsync(x => x.RevisionId == revision.Id, ct))
+            return await ConflictAsync(tx, "approved_revision_requires_amend");
         if (reject)
         {
             if (live.Status != EncounterWorkflowStatus.InReview) return await ConflictAsync(tx, "prescription_not_in_review");
