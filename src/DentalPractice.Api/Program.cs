@@ -127,6 +127,8 @@ builder.Services.AddScoped<ISchedulingService, SqlSchedulingService>();
 builder.Services.AddScoped<IClinicalChartService, SqlClinicalChartService>();
 builder.Services.AddScoped<IEncounterWorkflowService, SqlEncounterWorkflowService>();
 builder.Services.AddScoped<IProtectedDocumentService, SqlProtectedDocumentService>();
+builder.Services.AddScoped<IAssistanceService, SqlAssistanceService>();
+builder.Services.AddSingleton<IAssistanceProvider, DeterministicFixtureAssistanceProvider>();
 builder.Services.AddSingleton<IPrivateDocumentStorage, FilePrivateDocumentStorage>();
 builder.Services.AddSingleton<IPdfRenderer, QuestPdfRenderer>();
 if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Clinic")))
@@ -180,6 +182,7 @@ app.MapReceptionEndpoints();
 app.MapClinicalChartEndpoints();
 app.MapEncounterWorkflowEndpoints();
 app.MapProtectedDocumentEndpoints();
+app.MapAssistanceEndpoints();
 
 app.Run();
 

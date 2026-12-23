@@ -246,6 +246,123 @@ public sealed class SqlEncounterWorkflowService(DentalPracticeDbContext db, ISco
         return new EncounterOperationResult(201, null, await PayloadAsync(liveEncounter.Id, ct));
     }
 
+    public async Task<EncounterOperationResult> ApplyAssistanceFieldsAsync(
+        ClaimsPrincipal user,
+        Guid encounterId,
+        ApplyAssistanceFieldsRequest request,
+        string correlationId,
+        CancellationToken ct)
+    {
+        var encounter = await db.Encounters.AsNoTracking().FirstOrDefaultAsync(x => x.Id == encounterId, ct);
+        if (encounter is null)
+            return Error(404, "not_found");
+        var actor = await DentistAsync(user, encounter.ClinicId, encounter.PatientRegistrationId, ct);
+        if (actor.Error is not null)
+            return actor.Error;
+        if (actor.Dentist.Id != encounter.OwningDentistId)
+            return Error(403, "forbidden");
+        if (request.Fields is null
+            || request.Fields.Count == 0
+            || request.Fields.Any(field => field.FieldKey is not ("Findings" or "PatientInstructions" or "ClinicianNotes"))
+            || request.Fields.Select(field => field.FieldKey).Distinct(StringComparer.Ordinal).Count() != request.Fields.Count)
+            return Error(400, "invalid_assistance_fields");
+
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        await LockAsync(tx, $"encounter:{encounterId}", ct);
+        var currentActor = await DentistAsync(user, encounter.ClinicId, encounter.PatientRegistrationId, ct);
+        if (currentActor.Error is not null)
+            return await ConflictAsync(tx, "authorization_revoked", 403);
+
+        var live = await db.Encounters.FirstAsync(x => x.Id == encounterId, ct);
+        if (live.Status == EncounterWorkflowStatus.Approved)
+            return await ConflictAsync(tx, "approved_encounter_requires_amend");
+        if (live.Version != request.ExpectedEncounterVersion)
+            return await ConflictAsync(tx, "encounter_version_stale");
+
+        var revision = await db.EncounterRevisions.FirstOrDefaultAsync(
+            x => x.Id == request.SourceRevisionId && x.EncounterId == encounterId,
+            ct);
+        if (revision is null
+            || revision.SourceState == EncounterWorkflowStatus.Approved
+            || !FixedEquals(
+                AssistanceCanonicalSource.Sha256(AssistanceCanonicalSource.Build(revision.Findings, revision.PatientInstructions)),
+                request.SourceTextHash))
+            return await ConflictAsync(tx, "assistance_source_stale");
+
+        var latestRevisionId = await db.EncounterRevisions
+            .Where(x => x.EncounterId == encounterId)
+            .OrderByDescending(x => x.RevisionNumber)
+            .Select(x => x.Id)
+            .FirstAsync(ct);
+        if (latestRevisionId != revision.Id)
+            return await ConflictAsync(tx, "assistance_source_stale");
+
+        var clinicianNotes = request.Fields.SingleOrDefault(field => field.FieldKey == "ClinicianNotes");
+        PrescriptionDraft? prescription = null;
+        if (clinicianNotes is not null)
+        {
+            prescription = await db.PrescriptionDrafts.FirstOrDefaultAsync(
+                x => x.EncounterId == encounterId && x.RevisionId == revision.Id,
+                ct);
+            if (prescription is null)
+                return await ConflictAsync(tx, "editable_prescription_required", 409);
+            if (prescription.Status == EncounterWorkflowStatus.Approved
+                || await db.ApprovalSnapshots.AnyAsync(x => x.RevisionId == revision.Id, ct))
+                return await ConflictAsync(tx, "approved_revision_requires_amend");
+        }
+
+        foreach (var field in request.Fields)
+        {
+            switch (field.FieldKey)
+            {
+                case "Findings":
+                    revision.Findings = field.Text;
+                    break;
+                case "PatientInstructions":
+                    revision.PatientInstructions = field.Text;
+                    break;
+                case "ClinicianNotes":
+                    prescription!.ClinicianNotes = field.Text;
+                    break;
+            }
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        live.Version++;
+        live.Status = EncounterWorkflowStatus.Draft;
+        live.UpdatedAtUtc = now;
+        revision.SourceState = EncounterWorkflowStatus.Draft;
+        revision.ExpectedVersion = live.Version;
+        if (prescription is not null)
+        {
+            prescription.Status = EncounterWorkflowStatus.Draft;
+            prescription.Version++;
+            prescription.UpdatedAtUtc = now;
+        }
+        await db.SaveChangesAsync(ct);
+
+        if (prescription is not null)
+            await RefreshFlagsAsync(prescription, revision, ct);
+        var updatedHash = await HashAsync(live, revision, prescription, ct);
+        revision.ContentHash = updatedHash;
+        if (prescription is not null)
+            prescription.ContentHash = updatedHash;
+        await db.SaveChangesAsync(ct);
+        await AuditAsync(
+            live.ClinicId,
+            actor.PrincipalId,
+            "AssistanceFieldsTransferred",
+            "EncounterRevision",
+            revision.Id.ToString(),
+            "Success",
+            $"AssistanceFieldsTransferred;v={live.Version}",
+            correlationId,
+            ct);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return new EncounterOperationResult(200, null, await PayloadAsync(live.Id, ct));
+    }
+
     public async Task<EncounterOperationResult> ListEncountersAsync(ClaimsPrincipal user, int clinicId, Guid patientRegistrationId, CancellationToken ct)
     {
         var actor = await DentistAsync(user, clinicId, patientRegistrationId, ct);

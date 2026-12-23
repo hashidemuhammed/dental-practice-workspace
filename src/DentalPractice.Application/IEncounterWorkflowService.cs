@@ -12,6 +12,7 @@ public interface IEncounterWorkflowService
     Task<EncounterOperationResult> RejectPrescriptionAsync(ClaimsPrincipal user, Guid prescriptionId, ReviewPrescriptionRequest request, string idempotencyKey, string correlationId, CancellationToken cancellationToken);
     Task<EncounterOperationResult> ApprovePrescriptionAsync(ClaimsPrincipal user, Guid prescriptionId, ApprovePrescriptionRequest request, string idempotencyKey, string correlationId, CancellationToken cancellationToken);
     Task<EncounterOperationResult> AmendPrescriptionAsync(ClaimsPrincipal user, Guid prescriptionId, AmendPrescriptionRequest request, string idempotencyKey, string correlationId, CancellationToken cancellationToken);
+    Task<EncounterOperationResult> ApplyAssistanceFieldsAsync(ClaimsPrincipal user, Guid encounterId, ApplyAssistanceFieldsRequest request, string correlationId, CancellationToken cancellationToken);
     Task<EncounterOperationResult> ListEncountersAsync(ClaimsPrincipal user, int clinicId, Guid patientRegistrationId, CancellationToken cancellationToken);
     Task<EncounterOperationResult> GetEncounterAsync(ClaimsPrincipal user, Guid encounterId, CancellationToken cancellationToken);
 }

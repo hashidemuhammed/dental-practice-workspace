@@ -1,0 +1,58 @@
+@baseUrl = http://localhost:8000
+@accessToken = replace-with-a-synthetic-dentist-access-token
+@encounterId = 00000000-0000-0000-0000-000000000001
+@revisionId = 00000000-0000-0000-0000-000000000002
+@runId = 00000000-0000-0000-0000-000000000003
+@draftId = 00000000-0000-0000-0000-000000000004
+@encounterVersion = 1
+
+### Read assistance profile status
+GET {{baseUrl}}/api/v1/assistance/status?clinicId=1
+Authorization: Bearer {{accessToken}}
+
+### Start a deterministic fixture run
+POST {{baseUrl}}/api/v1/encounters/{{encounterId}}/assistance-runs
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "sourceRevisionId": "{{revisionId}}",
+  "expectedEncounterVersion": {{encounterVersion}},
+  "taskType": "ClericalWording",
+  "dentistConfirmedSource": true,
+  "sourceLocale": "en"
+}
+
+### Read an assistance run
+GET {{baseUrl}}/api/v1/assistance-runs/{{runId}}
+Authorization: Bearer {{accessToken}}
+
+### Transfer selected note fields
+POST {{baseUrl}}/api/v1/drafts/{{draftId}}/accept-note-fields
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "expectedEncounterVersion": {{encounterVersion}},
+  "selectedFields": ["Findings"]
+}
+
+### Review literal source fields
+POST {{baseUrl}}/api/v1/drafts/{{draftId}}/review-literal-fields
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "expectedEncounterVersion": {{encounterVersion}},
+  "selectedFields": ["PatientInstructions"]
+}
+
+### Reject an assistance proposal
+POST {{baseUrl}}/api/v1/drafts/{{draftId}}/reject
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "expectedEncounterVersion": {{encounterVersion}},
+  "reasonCode": "clinician_rejected"
+}

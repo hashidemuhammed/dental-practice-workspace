@@ -82,6 +82,8 @@ public sealed class SyntheticSeeder(
 
         await EnsureClinicSettingsAsync(1, adminA.Id, """{"appointmentSlotMinutes":30,"allowSelfRegistration":true}""", utcNow, cancellationToken);
         await EnsureClinicSettingsAsync(2, adminB.Id, """{"appointmentSlotMinutes":30,"allowSelfRegistration":true}""", utcNow, cancellationToken);
+        await EnsureAssistanceProfileAsync(1, utcNow, cancellationToken);
+        await EnsureAssistanceProfileAsync(2, utcNow, cancellationToken);
 
         var patientIdentityA = await EnsurePatientIdentityAsync(patientUserA, "Samira Vance", utcNow, cancellationToken);
         var patientIdentityB = await EnsurePatientIdentityAsync(patientUserB, "Devon Clark", utcNow, cancellationToken);
@@ -268,6 +270,33 @@ public sealed class SyntheticSeeder(
             SettingsJson = settingsJson,
             UpdatedByPrincipalId = updatedByPrincipalId,
             CreatedAtUtc = utcNow
+        });
+    }
+
+    private async Task EnsureAssistanceProfileAsync(int clinicId, DateTimeOffset utcNow, CancellationToken cancellationToken)
+    {
+        var exists = await dbContext.AssistanceProfiles.AnyAsync(
+            profile => profile.ClinicId == clinicId && profile.Provider == "fixture",
+            cancellationToken);
+        if (exists)
+            return;
+
+        dbContext.AssistanceProfiles.Add(new AssistanceProfile
+        {
+            Id = Guid.NewGuid(),
+            ClinicId = clinicId,
+            Provider = "fixture",
+            Model = "deterministic-fixture-v1",
+            PolicyVersion = "p06-v1",
+            Version = 1,
+            IsEnabled = true,
+            MedicationLiteralTransferEnabled = false,
+            TimeoutSeconds = 30,
+            MaxInputChars = 4000,
+            MaxOutputChars = 6000,
+            MaxRunsPerEncounter = 10,
+            CreatedAtUtc = utcNow,
+            UpdatedAtUtc = utcNow
         });
     }
 

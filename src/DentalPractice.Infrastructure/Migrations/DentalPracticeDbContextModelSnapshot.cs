@@ -70,10 +70,9 @@ namespace DentalPractice.Infrastructure.Migrations
 
                     b.HasIndex("ClinicId", "Id");
 
-                    b.ToTable("AccessAudits", (string)null, t =>
-                        {
-                            t.UseSqlOutputClause(false);
-                        });
+                    b.ToTable("AccessAudits", (string)null);
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("DentalPractice.Domain.AllergyRecord", b =>
@@ -372,6 +371,358 @@ namespace DentalPractice.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("CK_ApprovalSnapshots_ContentSnapshot", "([HashSchemeVersion] IS NULL AND [ContentSnapshotJson] IS NULL AND [ContentDigest] IS NULL) OR ([HashSchemeVersion] = 1 AND [ContentSnapshotJson] IS NOT NULL AND [ContentDigest] IS NOT NULL AND LEN([ContentDigest]) = 64)");
                         });
+                });
+
+            modelBuilder.Entity("DentalPractice.Domain.AssistanceAuditEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("nvarchar(48)");
+
+                    b.Property<Guid?>("ActorPrincipalId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ClinicId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ConfigurationVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Disposition")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<Guid?>("DraftId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("EncounterId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("LatencyMs")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<DateTimeOffset>("OccurredAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("OutcomeCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid?>("ProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Provider")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorPrincipalId");
+
+                    b.HasIndex("DraftId");
+
+                    b.HasIndex("EncounterId");
+
+                    b.HasIndex("ProfileId");
+
+                    b.HasIndex("RunId");
+
+                    b.HasIndex("ClinicId", "Id");
+
+                    b.ToTable("AssistanceAuditEvents", (string)null);
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("DentalPractice.Domain.AssistanceDraft", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AllowedFieldsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("AmbiguitiesJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("ClinicId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("EncounterId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("EncounterVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ReviewStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTimeOffset?>("ReviewedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("ReviewedByDentistId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SourceRefsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("SourceRevisionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SourceRevisionNumber")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SourceTextHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("TaskType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<long?>("TransferAuditRef")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClinicId");
+
+                    b.HasIndex("ReviewedByDentistId");
+
+                    b.HasIndex("RunId")
+                        .IsUnique();
+
+                    b.HasIndex("SourceRevisionId");
+
+                    b.HasIndex("EncounterId", "CreatedAtUtc");
+
+                    b.ToTable("AssistanceDrafts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AssistanceDrafts_ReviewStatus", "[ReviewStatus] IN (N'PendingReview', N'PartiallyTransferred', N'Rejected', N'Invalidated')");
+
+                            t.HasCheckConstraint("CK_AssistanceDrafts_TaskType", "[TaskType] IN (N'ClericalWording', N'LiteralCapture')");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("DentalPractice.Domain.AssistanceProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("ClinicId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("EndpointRef")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("MaxInputChars")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MaxOutputChars")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MaxRunsPerEncounter")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("MedicationLiteralTransferEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("PolicyVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("SecretRef")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<int>("TimeoutSeconds")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClinicId", "Provider")
+                        .IsUnique();
+
+                    b.ToTable("AssistanceProfiles", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AssistanceProfiles_Budgets", "[TimeoutSeconds] BETWEEN 1 AND 120 AND [MaxInputChars] BETWEEN 1 AND 4000 AND [MaxOutputChars] BETWEEN 1 AND 6000 AND [MaxRunsPerEncounter] BETWEEN 1 AND 100");
+
+                            t.HasCheckConstraint("CK_AssistanceProfiles_Provider", "[Provider] IN (N'fixture', N'gemini')");
+                        });
+                });
+
+            modelBuilder.Entity("DentalPractice.Domain.AssistanceRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("AbstentionCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("BudgetSnapshot")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("ClinicId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("ConfirmedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("ConfirmedByDentistId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("EncounterId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("EncounterVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("InputScope")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<int?>("LatencyMs")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<int>("OutOfScopeAttemptCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PolicyVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid>("ProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("RedactedErrorCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("SourceLocale")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("nvarchar(8)");
+
+                    b.Property<Guid>("SourceRevisionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("SourceRevisionNumber")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SourceTextHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("TaskType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClinicId");
+
+                    b.HasIndex("ConfirmedByDentistId");
+
+                    b.HasIndex("SourceRevisionId");
+
+                    b.HasIndex("EncounterId", "CreatedAtUtc");
+
+                    b.HasIndex("ProfileId", "CreatedAtUtc");
+
+                    b.ToTable("AssistanceRuns", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AssistanceRuns_Metrics", "[OutOfScopeAttemptCount] >= 0 AND [AbstentionCount] >= 0 AND ([LatencyMs] IS NULL OR [LatencyMs] >= 0)");
+
+                            t.HasCheckConstraint("CK_AssistanceRuns_SourceLocale", "[SourceLocale] IN (N'en', N'ml', N'en-ml')");
+
+                            t.HasCheckConstraint("CK_AssistanceRuns_State", "[State] IN (N'Pending', N'Succeeded', N'Abstained', N'Failed', N'Disabled', N'BudgetExhausted', N'Invalidated')");
+
+                            t.HasCheckConstraint("CK_AssistanceRuns_TaskType", "[TaskType] IN (N'ClericalWording', N'LiteralCapture')");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("DentalPractice.Domain.AuditEvent", b =>
@@ -778,12 +1129,12 @@ namespace DentalPractice.Infrastructure.Migrations
 
                     b.ToTable("DocumentAssets", null, t =>
                         {
-                            t.UseSqlOutputClause(false);
-
                             t.HasCheckConstraint("CK_DocumentAssets_ByteLength", "[ByteLength] IS NULL OR [ByteLength] > 0");
 
                             t.HasCheckConstraint("CK_DocumentAssets_ReadyDigest", "[Status] <> N'Ready' OR ([Digest] IS NOT NULL AND LEN([Digest]) = 64 AND [ByteLength] > 0 AND [ReadyAtUtc] IS NOT NULL)");
                         });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("DentalPractice.Domain.DocumentRenderJob", b =>
@@ -825,10 +1176,10 @@ namespace DentalPractice.Infrastructure.Migrations
 
                     b.ToTable("DocumentRenderJobs", null, t =>
                         {
-                            t.UseSqlOutputClause(false);
-
                             t.HasCheckConstraint("CK_DocumentRenderJobs_AttemptCount", "[AttemptCount] >= 0");
                         });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("DentalPractice.Domain.Encounter", b =>
@@ -1748,6 +2099,114 @@ namespace DentalPractice.Infrastructure.Migrations
                     b.Navigation("PrescriptionDraft");
 
                     b.Navigation("Revision");
+                });
+
+            modelBuilder.Entity("DentalPractice.Domain.AssistanceAuditEvent", b =>
+                {
+                    b.HasOne("DentalPractice.Domain.Principal", null)
+                        .WithMany()
+                        .HasForeignKey("ActorPrincipalId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("DentalPractice.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DentalPractice.Domain.AssistanceDraft", null)
+                        .WithMany()
+                        .HasForeignKey("DraftId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("DentalPractice.Domain.Encounter", null)
+                        .WithMany()
+                        .HasForeignKey("EncounterId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("DentalPractice.Domain.AssistanceProfile", null)
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("DentalPractice.Domain.AssistanceRun", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("DentalPractice.Domain.AssistanceDraft", b =>
+                {
+                    b.HasOne("DentalPractice.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DentalPractice.Domain.Encounter", null)
+                        .WithMany()
+                        .HasForeignKey("EncounterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DentalPractice.Domain.DentistProfile", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedByDentistId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("DentalPractice.Domain.AssistanceRun", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DentalPractice.Domain.EncounterRevision", null)
+                        .WithMany()
+                        .HasForeignKey("SourceRevisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("DentalPractice.Domain.AssistanceProfile", b =>
+                {
+                    b.HasOne("DentalPractice.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("DentalPractice.Domain.AssistanceRun", b =>
+                {
+                    b.HasOne("DentalPractice.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DentalPractice.Domain.DentistProfile", null)
+                        .WithMany()
+                        .HasForeignKey("ConfirmedByDentistId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DentalPractice.Domain.Encounter", null)
+                        .WithMany()
+                        .HasForeignKey("EncounterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DentalPractice.Domain.AssistanceProfile", null)
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DentalPractice.Domain.EncounterRevision", null)
+                        .WithMany()
+                        .HasForeignKey("SourceRevisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("DentalPractice.Domain.AvailabilityRule", b =>
