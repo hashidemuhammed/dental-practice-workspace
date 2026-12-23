@@ -1,5 +1,32 @@
 namespace DentalPractice.Application;
 
+public sealed class AssistanceOptions
+{
+    public string Provider { get; set; } = "fixture";
+    public string? GeminiModel { get; set; }
+    public string? GeminiEndpointBase { get; set; }
+    public int GeminiTimeoutSeconds { get; set; } = 15;
+    public bool EnableLiveGemini { get; set; }
+}
+
+public sealed record AssistanceProviderResolution(
+    IAssistanceProvider? Provider,
+    string Model,
+    int TimeoutSeconds,
+    string ConfigurationState,
+    string? DisabledReason);
+
+public interface IAssistanceProviderResolver
+{
+    AssistanceProviderResolution Resolve(
+        string profileProvider,
+        string profileModel,
+        string? endpointRef,
+        string? secretRef,
+        int profileTimeoutSeconds,
+        bool profileEnabled);
+}
+
 public sealed record AssistanceProviderContext(
     string Model,
     string SourceLocale,
@@ -51,7 +78,10 @@ public interface IAssistanceProvider
         CancellationToken cancellationToken);
 }
 
-public sealed class AssistanceProviderException(string redactedCode) : Exception(redactedCode)
+public sealed class AssistanceProviderException(
+    string redactedCode,
+    string state = "Failed") : Exception(redactedCode)
 {
     public string RedactedCode { get; } = redactedCode;
+    public string State { get; } = state;
 }

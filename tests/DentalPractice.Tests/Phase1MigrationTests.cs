@@ -1,3 +1,4 @@
+using DentalPractice.Application;
 using DentalPractice.Domain;
 using DentalPractice.Infrastructure;
 using Microsoft.AspNetCore.Identity;
@@ -141,6 +142,7 @@ public sealed class Phase1MigrationTests
             .AddIdentityCore<Principal>()
             .AddRoles<IdentityRole<Guid>>()
             .AddEntityFrameworkStores<DentalPracticeDbContext>();
+        services.AddOptions<AssistanceOptions>();
         services.AddScoped<SyntheticSeeder>();
         return services.BuildServiceProvider();
     }

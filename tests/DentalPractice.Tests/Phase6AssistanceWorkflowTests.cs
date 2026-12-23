@@ -39,6 +39,10 @@ public sealed class Phase6AssistanceWorkflowTests(DentalPracticeApiFactory facto
         var profileStatus = (await statusResponse.Content.ReadFromJsonAsync<AssistanceProfileStatusDto>(WebJson))!;
         Assert.Equal("fixture", profileStatus.Provider);
         Assert.False(profileStatus.MedicationLiteralTransferEnabled);
+        Assert.Equal("Configured", profileStatus.ConfigurationState);
+        var statusBody = await statusResponse.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("GEMINI_API_KEY", statusBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("x-goog-api-key", statusBody, StringComparison.OrdinalIgnoreCase);
 
         var (registrationId, _) = await SeededRegistrationScopeAsync();
         var findings = $"Synthetic finding {Guid.NewGuid():N}";
@@ -126,12 +130,15 @@ public sealed class Phase6AssistanceWorkflowTests(DentalPracticeApiFactory facto
         Assert.DoesNotContain(findings, auditText, StringComparison.Ordinal);
         Assert.DoesNotContain(instructions, auditText, StringComparison.Ordinal);
         Assert.DoesNotContain("PrivateKey", auditText, StringComparison.Ordinal);
+        Assert.DoesNotContain("GEMINI_API_KEY", auditText, StringComparison.Ordinal);
     }
 
     [Theory]
     [InlineData("fixture-failure", "Failed")]
     [InlineData("fixture-budget-exhausted", "BudgetExhausted")]
     [InlineData("fixture-malformed", "Abstained")]
+    [InlineData("fixture-fabricated", "Abstained")]
+    [InlineData("fixture-unknown-field", "Abstained")]
     public async Task P06_FixtureFailureModes_ReturnRedactedRunOutcomes(string model, string expectedState)
     {
         await SetFixtureModelAsync(model);

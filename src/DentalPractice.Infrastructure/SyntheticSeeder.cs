@@ -1,6 +1,8 @@
 using DentalPractice.Domain;
+using DentalPractice.Application;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace DentalPractice.Infrastructure;
 
@@ -21,7 +23,8 @@ public static class SyntheticFixtures
 
 public sealed class SyntheticSeeder(
     DentalPracticeDbContext dbContext,
-    UserManager<Principal> userManager)
+    UserManager<Principal> userManager,
+    IOptions<AssistanceOptions> assistanceOptions)
 {
     public async Task SeedAsync(CancellationToken cancellationToken)
     {
@@ -275,8 +278,9 @@ public sealed class SyntheticSeeder(
 
     private async Task EnsureAssistanceProfileAsync(int clinicId, DateTimeOffset utcNow, CancellationToken cancellationToken)
     {
+        var selectedProvider = assistanceOptions.Value.Provider;
         var exists = await dbContext.AssistanceProfiles.AnyAsync(
-            profile => profile.ClinicId == clinicId && profile.Provider == "fixture",
+            profile => profile.ClinicId == clinicId && profile.Provider == selectedProvider,
             cancellationToken);
         if (exists)
             return;
@@ -285,13 +289,19 @@ public sealed class SyntheticSeeder(
         {
             Id = Guid.NewGuid(),
             ClinicId = clinicId,
-            Provider = "fixture",
-            Model = "deterministic-fixture-v1",
+            Provider = selectedProvider,
+            Model = selectedProvider == "gemini"
+                ? assistanceOptions.Value.GeminiModel ?? string.Empty
+                : "deterministic-fixture-v1",
+            EndpointRef = selectedProvider == "gemini" ? "GEMINI_ENDPOINT_BASE" : null,
+            SecretRef = selectedProvider == "gemini" ? "GEMINI_API_KEY" : null,
             PolicyVersion = "p06-v1",
             Version = 1,
             IsEnabled = true,
             MedicationLiteralTransferEnabled = false,
-            TimeoutSeconds = 30,
+            TimeoutSeconds = selectedProvider == "gemini"
+                ? assistanceOptions.Value.GeminiTimeoutSeconds
+                : 30,
             MaxInputChars = 4000,
             MaxOutputChars = 6000,
             MaxRunsPerEncounter = 10,

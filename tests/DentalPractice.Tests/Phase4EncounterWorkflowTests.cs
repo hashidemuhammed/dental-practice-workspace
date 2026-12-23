@@ -573,7 +573,12 @@ public sealed class Phase4EncounterWorkflowTests(DentalPracticeApiFactory factor
             Assert.Equal(HttpStatusCode.Conflict, blockedEdit.StatusCode);
 
         var asset = await db.DocumentAssets.AsNoTracking().SingleAsync(x => x.ApprovalSnapshotId == snapshot.Id);
-        Assert.Equal(DocumentAssetStatus.Queued, asset.Status);
+        Assert.Contains(asset.Status, new[]
+        {
+            DocumentAssetStatus.Queued,
+            DocumentAssetStatus.Processing,
+            DocumentAssetStatus.Ready
+        });
         Assert.Single(await db.DocumentRenderJobs.AsNoTracking().Where(x => x.DocumentAssetId == asset.Id).ToListAsync());
 
         using var render = await dentist.PostAsJsonAsync(

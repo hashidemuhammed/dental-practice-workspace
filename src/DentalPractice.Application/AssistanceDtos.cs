@@ -31,7 +31,8 @@ public sealed record AssistanceProfileStatusDto(
     int TimeoutSeconds,
     int MaxInputChars,
     int MaxOutputChars,
-    int MaxRunsPerEncounter);
+    int MaxRunsPerEncounter,
+    string ConfigurationState);
 
 public sealed record AssistanceOperationResult(int StatusCode, string? ErrorCode, object? Payload);
 

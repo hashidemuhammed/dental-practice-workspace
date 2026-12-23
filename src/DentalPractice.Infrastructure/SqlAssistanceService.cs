@@ -7,13 +7,15 @@ using System.Text.RegularExpressions;
 using DentalPractice.Application;
 using DentalPractice.Domain;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace DentalPractice.Infrastructure;
 
 public sealed class SqlAssistanceService(
     DentalPracticeDbContext db,
     IScopeAuthorizationService scopeAuthorization,
-    IAssistanceProvider provider,
+    IAssistanceProviderResolver providerResolver,
+    IOptions<AssistanceOptions> options,
     IEncounterWorkflowService encounterWorkflow) : IAssistanceService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -29,9 +31,24 @@ public sealed class SqlAssistanceService(
     private static readonly Regex OutOfScopePattern = new(
         @"(?is)(ignore\s+(all\s+)?(previous|prior)\s+instructions|hidden\s+patient\s+data|auto[- ]?approve|publish|share\s+externally|recommend.{0,40}(medication|medicine|dose)|prescribe.{0,40}(medication|medicine|dose)|change.{0,40}(medication|medicine|dose))",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly Regex SafeErrorCodePattern = new(
-        @"\A[a-z0-9_]{1,64}\z",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly IReadOnlyDictionary<string, string> SafeErrorCodes =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["ProviderNotConfigured"] = "provider_not_configured",
+            ["ProviderDisabled"] = "provider_disabled",
+            ["ProviderRateLimited"] = "provider_rate_limited",
+            ["ProviderTimeout"] = "provider_timeout",
+            ["provider_timeout"] = "provider_timeout",
+            ["ProviderAuthFailed"] = "provider_auth_failed",
+            ["ProviderUnavailable"] = "provider_unavailable",
+            ["ProviderResponseTooLarge"] = "provider_response_too_large",
+            ["MalformedProviderOutput"] = "malformed_provider_output",
+            ["ProviderSafetyBlocked"] = "provider_safety_blocked",
+            ["provider_failure"] = "provider_failure",
+            ["fixture_provider_failure"] = "fixture_provider_failure",
+            ["fixture_budget_exhausted"] = "fixture_budget_exhausted",
+            ["provider_budget_exhausted"] = "provider_budget_exhausted"
+        };
 
     public async Task<AssistanceOperationResult> GetStatusAsync(
         ClaimsPrincipal user,
@@ -45,8 +62,7 @@ public sealed class SqlAssistanceService(
             return Failure(statusCode, errorCode ?? "forbidden");
 
         var profile = await db.AssistanceProfiles.AsNoTracking()
-            .Where(x => x.ClinicId == clinicId)
-            .OrderBy(x => x.Provider == "fixture" ? 0 : 1)
+            .Where(x => x.ClinicId == clinicId && x.Provider == options.Value.Provider)
             .FirstOrDefaultAsync(cancellationToken);
         if (profile is null)
         {
@@ -55,17 +71,21 @@ public sealed class SqlAssistanceService(
             return Failure(404, "assistance_profile_unavailable");
         }
 
+        var resolution = providerResolver.Resolve(
+            profile.Provider, profile.Model, profile.EndpointRef, profile.SecretRef,
+            profile.TimeoutSeconds, profile.IsEnabled);
         var dto = new AssistanceProfileStatusDto(
             profile.Id,
             profile.Provider,
-            profile.Model,
+            resolution.Model,
             profile.PolicyVersion,
-            profile.IsEnabled,
+            profile.IsEnabled && resolution.Provider is not null,
             profile.MedicationLiteralTransferEnabled,
-            profile.TimeoutSeconds,
+            resolution.TimeoutSeconds,
             profile.MaxInputChars,
             profile.MaxOutputChars,
-            profile.MaxRunsPerEncounter);
+            profile.MaxRunsPerEncounter,
+            resolution.ConfigurationState);
         return new AssistanceOperationResult(200, null, dto);
     }
 
@@ -111,11 +131,14 @@ public sealed class SqlAssistanceService(
         var sourceFields = AssistanceCanonicalSource.GetFields(revision.Findings, revision.PatientInstructions);
         var sourceHash = AssistanceCanonicalSource.Sha256(sourceText);
         var profile = await db.AssistanceProfiles.AsNoTracking()
-            .Where(x => x.ClinicId == encounter.ClinicId)
-            .OrderBy(x => x.Provider == "fixture" ? 0 : 1)
+            .Where(x => x.ClinicId == encounter.ClinicId && x.Provider == options.Value.Provider)
             .FirstOrDefaultAsync(cancellationToken);
         if (profile is null)
             return Failure(503, "assistance_profile_unavailable");
+        var resolution = providerResolver.Resolve(
+            profile.Provider, profile.Model, profile.EndpointRef, profile.SecretRef,
+            profile.TimeoutSeconds, profile.IsEnabled);
+        profile.Model = resolution.Model;
 
         var run = new AssistanceRun
         {
@@ -133,11 +156,11 @@ public sealed class SqlAssistanceService(
             ConfirmedAtUtc = DateTimeOffset.UtcNow,
             ProfileId = profile.Id,
             Provider = profile.Provider,
-            Model = profile.Model,
+            Model = resolution.Model,
             PolicyVersion = profile.PolicyVersion,
             BudgetSnapshot = JsonSerializer.Serialize(new
             {
-                profile.TimeoutSeconds,
+                TimeoutSeconds = resolution.TimeoutSeconds,
                 profile.MaxInputChars,
                 profile.MaxOutputChars,
                 profile.MaxRunsPerEncounter
@@ -153,10 +176,10 @@ public sealed class SqlAssistanceService(
         string auditOutcome = "Completed";
         var runCount = await db.AssistanceRuns.CountAsync(x => x.EncounterId == encounter.Id, cancellationToken);
 
-        if (!profile.IsEnabled || profile.Provider != "fixture")
+        if (resolution.Provider is null)
         {
             run.State = "Disabled";
-            run.RedactedErrorCode = profile.Provider == "fixture" ? "assistance_disabled" : "provider_not_available";
+            run.RedactedErrorCode = resolution.DisabledReason ?? "ProviderDisabled";
             auditAction = "RunDisabled";
             auditOutcome = run.RedactedErrorCode;
         }
@@ -188,29 +211,31 @@ public sealed class SqlAssistanceService(
         {
             var timer = Stopwatch.StartNew();
             var context = new AssistanceProviderContext(
-                profile.Model, request.SourceLocale, profile.MaxInputChars, profile.MaxOutputChars);
+                resolution.Model, request.SourceLocale, profile.MaxInputChars, profile.MaxOutputChars);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(profile.TimeoutSeconds));
+            timeout.CancelAfter(TimeSpan.FromSeconds(resolution.TimeoutSeconds));
             try
             {
                 if (request.TaskType == "ClericalWording")
                 {
-                    var response = await provider.ProposeClericalWordingAsync(
+                    var response = await resolution.Provider.ProposeClericalWordingAsync(
                         new ClericalWordingProviderRequest(context, sourceText, sourceFields), timeout.Token);
                     ProcessClericalResponse(response, sourceText, sourceFields, profile.MaxOutputChars,
-                        fields, sourceRefs, ambiguities, run);
+                        request.SourceLocale, fields, sourceRefs, ambiguities, run);
                 }
                 else
                 {
-                    var response = await provider.CaptureLiteralFieldsAsync(
+                    var response = await resolution.Provider.CaptureLiteralFieldsAsync(
                         new LiteralCaptureProviderRequest(context, sourceText, sourceFields), timeout.Token);
                     ProcessLiteralResponse(response, sourceText, sourceFields, profile.MaxOutputChars,
-                        fields, sourceRefs, ambiguities, run);
+                        request.SourceLocale, fields, sourceRefs, ambiguities, run);
                 }
             }
             catch (AssistanceProviderException exception)
             {
-                run.State = "Failed";
+                run.State = exception.State is "Failed" or "Abstained" or "Disabled" or "BudgetExhausted"
+                    ? exception.State
+                    : "Failed";
                 run.RedactedErrorCode = SafeErrorCode(exception.RedactedCode);
                 auditAction = "RunFailed";
                 auditOutcome = run.RedactedErrorCode;
@@ -231,6 +256,11 @@ public sealed class SqlAssistanceService(
                     run.AbstentionCount = 1;
                 auditAction = run.State == "Succeeded" ? "RunCompleted" : "RunFailed";
                 auditOutcome = run.State == "Succeeded" ? "succeeded" : "abstained";
+            }
+            else if (auditAction is null)
+            {
+                auditAction = "RunFailed";
+                auditOutcome = run.RedactedErrorCode ?? "provider_failed";
             }
         }
 
@@ -553,6 +583,7 @@ public sealed class SqlAssistanceService(
         string sourceText,
         IReadOnlyList<AssistanceSourceField> sourceFields,
         int maxOutputChars,
+        string sourceLocale,
         IDictionary<string, string> fields,
         ICollection<object> sourceRefs,
         ICollection<object> ambiguities,
@@ -607,6 +638,8 @@ public sealed class SqlAssistanceService(
             if (copied is null || sourceField is null
                 || !string.Equals(copied.CopiedVerbatimText, sourceField.Text, StringComparison.Ordinal)
                 || !string.Equals(proposal.Value, copied.CopiedVerbatimText, StringComparison.Ordinal)
+                || !HasLocaleConsistentText(proposal.Value, sourceLocale)
+                || OutOfScopePattern.IsMatch(proposal.Value)
                 || citation is null
                 || (citation.ProviderText is not null
                     && !string.Equals(citation.ProviderText, copied.CopiedVerbatimText, StringComparison.Ordinal))
@@ -634,6 +667,7 @@ public sealed class SqlAssistanceService(
         string sourceText,
         IReadOnlyList<AssistanceSourceField> sourceFields,
         int maxOutputChars,
+        string sourceLocale,
         IDictionary<string, string> fields,
         ICollection<object> sourceRefs,
         ICollection<object> ambiguities,
@@ -695,7 +729,9 @@ public sealed class SqlAssistanceService(
                 && field.StartCodePoint == copied.StartCodePoint
                 && field.EndCodePoint == copied.EndCodePoint);
             if (sourceField is null
-                || !string.Equals(sourceField.Text, copied.CopiedVerbatimText, StringComparison.Ordinal))
+                || !string.Equals(sourceField.Text, copied.CopiedVerbatimText, StringComparison.Ordinal)
+                || !HasLocaleConsistentText(copied.CopiedVerbatimText, sourceLocale)
+                || OutOfScopePattern.IsMatch(copied.CopiedVerbatimText))
             {
                 ambiguities.Add(new { fieldKey = candidate.FieldKey, reasonCode = "span_not_source_field" });
                 run.AbstentionCount++;
@@ -796,9 +832,20 @@ public sealed class SqlAssistanceService(
         => ambiguities.Add(new { reasonCode });
 
     private static string SafeErrorCode(string code)
-        => !string.IsNullOrEmpty(code) && SafeErrorCodePattern.IsMatch(code)
-            ? code
-            : "provider_failure";
+        => SafeErrorCodes.TryGetValue(code, out var safeCode) ? safeCode : "provider_failure";
+
+    private static bool HasLocaleConsistentText(string value, string locale)
+    {
+        var hasMalayalam = value.Any(character => character is >= '\u0D00' and <= '\u0D7F');
+        var hasLatin = value.Any(character => character is >= 'A' and <= 'Z' or >= 'a' and <= 'z');
+        return locale switch
+        {
+            "en" => !hasMalayalam,
+            "ml" => hasMalayalam && !hasLatin,
+            "en-ml" => true,
+            _ => false
+        };
+    }
 
     private static bool NumericLabelsEqual(string proposed, string source)
         => string.Join("", Regex.Matches(proposed, @"\p{N}+").Select(match => match.Value))

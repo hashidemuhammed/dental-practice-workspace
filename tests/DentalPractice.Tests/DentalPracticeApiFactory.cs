@@ -43,7 +43,13 @@ public sealed class DentalPracticeApiFactory : WebApplicationFactory<Program>, I
                 ["ConnectionStrings:Clinic"] = _connectionString,
                 ["Jwt:SigningKey"] = SigningKey,
                 ["AuthRateLimiting:PermitLimit"] = "1000",
-                ["AuthRateLimiting:WindowSeconds"] = "60"
+                ["AuthRateLimiting:WindowSeconds"] = "60",
+                ["ASSISTANCE_PROVIDER"] = "fixture",
+                ["ASSISTANCE_ENABLE_LIVE_GEMINI"] = "false",
+                ["GEMINI_API_KEY"] = "",
+                ["GEMINI_MODEL"] = "",
+                ["GEMINI_ENDPOINT_BASE"] = "",
+                ["GEMINI_TIMEOUT_SECONDS"] = "15"
             });
         });
     }

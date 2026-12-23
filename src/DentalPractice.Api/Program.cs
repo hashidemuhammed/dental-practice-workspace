@@ -1,3 +1,4 @@
+using System.Net;
 using System.Threading.RateLimiting;
 using DentalPractice.Api;
 using DentalPractice.Api.Endpoints;
@@ -94,6 +95,30 @@ builder.Services
     });
 
 builder.Services.AddAuthorization();
+builder.Services.AddOptions<AssistanceOptions>()
+    .Configure(options =>
+    {
+        options.Provider = builder.Configuration["ASSISTANCE_PROVIDER"] ?? "fixture";
+        options.GeminiModel = builder.Configuration["GEMINI_MODEL"];
+        options.GeminiEndpointBase = builder.Configuration["GEMINI_ENDPOINT_BASE"];
+        options.GeminiTimeoutSeconds = builder.Configuration.GetValue("GEMINI_TIMEOUT_SECONDS", 15);
+        options.EnableLiveGemini = builder.Configuration.GetValue("ASSISTANCE_ENABLE_LIVE_GEMINI", false);
+    })
+    .Validate(options => options.Provider is "fixture" or "gemini", "ASSISTANCE_PROVIDER must be fixture or gemini.")
+    .Validate(options => options.GeminiTimeoutSeconds is >= 5 and <= 30, "GEMINI_TIMEOUT_SECONDS must be between 5 and 30.")
+    .Validate(options => GeminiRestAssistanceProvider.IsAllowedEndpoint(options.GeminiEndpointBase),
+        "GEMINI_ENDPOINT_BASE must use the approved Google Gemini HTTPS host.")
+    .ValidateOnStart();
+
+builder.Services.AddHttpClient<GeminiRestAssistanceProvider>("GeminiRest", client =>
+{
+    client.Timeout = Timeout.InfiniteTimeSpan;
+})
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    AllowAutoRedirect = false,
+    AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+});
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -128,7 +153,10 @@ builder.Services.AddScoped<IClinicalChartService, SqlClinicalChartService>();
 builder.Services.AddScoped<IEncounterWorkflowService, SqlEncounterWorkflowService>();
 builder.Services.AddScoped<IProtectedDocumentService, SqlProtectedDocumentService>();
 builder.Services.AddScoped<IAssistanceService, SqlAssistanceService>();
-builder.Services.AddSingleton<IAssistanceProvider, DeterministicFixtureAssistanceProvider>();
+builder.Services.AddSingleton<DeterministicFixtureAssistanceProvider>();
+builder.Services.AddSingleton<IAssistanceProvider>(sp =>
+    sp.GetRequiredService<DeterministicFixtureAssistanceProvider>());
+builder.Services.AddScoped<IAssistanceProviderResolver, AssistanceProviderResolver>();
 builder.Services.AddSingleton<IPrivateDocumentStorage, FilePrivateDocumentStorage>();
 builder.Services.AddSingleton<IPdfRenderer, QuestPdfRenderer>();
 if (!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Clinic")))

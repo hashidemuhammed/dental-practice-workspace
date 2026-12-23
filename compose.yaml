@@ -30,6 +30,12 @@ services:
       JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in local .env (min 32 bytes)}
       ConnectionStrings__Clinic: "Server=db;Database=DentalPracticeDemo;User ID=sa;Password=${MSSQL_SA_PASSWORD:?Set a local synthetic SQL Server password in .env};Encrypt=True;TrustServerCertificate=True;Connect Timeout=3"
       PrivateDocumentStorage__RootPath: /app/private-documents
+      ASSISTANCE_PROVIDER: ${ASSISTANCE_PROVIDER:-fixture}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      GEMINI_ENDPOINT_BASE: ${GEMINI_ENDPOINT_BASE:-}
+      GEMINI_TIMEOUT_SECONDS: ${GEMINI_TIMEOUT_SECONDS:-15}
+      ASSISTANCE_ENABLE_LIVE_GEMINI: ${ASSISTANCE_ENABLE_LIVE_GEMINI:-false}
     ports: [ "127.0.0.1:8000:8080" ]
     volumes: [ document-data:/app/private-documents ]
     depends_on:
