@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { CSRF_HEADER_VALUE } from "../../lib/api-config";
+import { DentistAssistancePanel } from "./DentistAssistancePanel";
 import { DentistProtectedDocuments, type DentistApprovalReference } from "./DentistProtectedDocuments";
 
 type Props = { clinicId: number; clinicName: string; onAccessDenied: (status: number, message: string) => void };
@@ -127,6 +128,73 @@ export function DentistEncounterPanel({ clinicId, clinicName, onAccessDenied }: 
     return response.ok ? response.json() : [];
   }
 
+  async function refreshAfterAssistance() {
+    if (!selectedId) return;
+    try {
+      const response = await fetch(`/api/web/proxy/encounters?clinicId=${clinicId}&patientRegistrationId=${selectedId}`, { cache: "no-store" });
+      if (!response.ok) {
+        setError("The saved assistance transfer completed, but the encounter refresh failed. Review the saved source before continuing.");
+        return;
+      }
+      setEncounters(await response.json());
+    } catch {
+      setError("The saved assistance transfer completed, but the encounter refresh failed (network_error). Review the saved source before continuing.");
+    }
+  }
+
+  async function reloadAfterAssistanceConflict() {
+    if (!selectedId) return;
+    const hasUnsavedInputs = findings !== (latestRevision?.findings ?? "")
+      || instructions !== (latestRevision?.patientInstructions ?? "")
+      || medicationCode !== (prescription?.lines?.[0]?.syntheticMedicationCode ?? "")
+      || medicationName !== (prescription?.lines?.[0]?.syntheticMedicationName ?? "")
+      || dose !== (prescription?.lines?.[0]?.dose ?? "")
+      || frequency !== (prescription?.lines?.[0]?.frequency ?? "")
+      || duration !== (prescription?.lines?.[0]?.duration ?? "")
+      || route !== (prescription?.lines?.[0]?.route ?? "");
+    if (hasUnsavedInputs && !window.confirm("Reloading replaces unsaved encounter and prescription input values. Cancel to preserve them; continue only after reviewing this impact.")) {
+      return;
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(`/api/web/proxy/encounters?clinicId=${clinicId}&patientRegistrationId=${selectedId}`, { cache: "no-store" });
+    } catch {
+      setError("Unable to reload the saved encounter (network_error). Local input values were preserved.");
+      return;
+    }
+    if (!response.ok) {
+      setError("Unable to reload the saved encounter (service_unavailable). Local input values were preserved.");
+      return;
+    }
+    let rows: EncounterRow[];
+    try {
+      rows = await response.json();
+    } catch {
+      setError("Unable to reload the saved encounter (invalid_response). Local input values were preserved.");
+      return;
+    }
+    setEncounters(rows);
+    const refreshedLatest = [...rows].sort((a, b) =>
+      Date.parse(b.createdAtUtc) - Date.parse(a.createdAtUtc) || b.id.localeCompare(a.id)
+    )[0];
+    const refreshedRevision = [...(refreshedLatest?.revisions ?? [])].sort((a, b) =>
+      b.revisionNumber - a.revisionNumber || b.id.localeCompare(a.id)
+    )[0];
+    const refreshedPrescription = [...(refreshedLatest?.prescriptions ?? [])].sort((a, b) =>
+      Date.parse(b.updatedAtUtc) - Date.parse(a.updatedAtUtc) || b.version - a.version || b.id.localeCompare(a.id)
+    )[0];
+    setFindings(refreshedRevision?.findings ?? "");
+    setInstructions(refreshedRevision?.patientInstructions ?? "");
+    setMedicationCode(refreshedPrescription?.lines?.[0]?.syntheticMedicationCode ?? "");
+    setMedicationName(refreshedPrescription?.lines?.[0]?.syntheticMedicationName ?? "");
+    setDose(refreshedPrescription?.lines?.[0]?.dose ?? "");
+    setFrequency(refreshedPrescription?.lines?.[0]?.frequency ?? "");
+    setDuration(refreshedPrescription?.lines?.[0]?.duration ?? "");
+    setRoute(refreshedPrescription?.lines?.[0]?.route ?? "");
+    setError("");
+  }
+
   async function saveDraftContent(event: FormEvent) {
     event.preventDefault();
     if (!selectedId) return;
@@ -213,6 +281,22 @@ export function DentistEncounterPanel({ clinicId, clinicName, onAccessDenied }: 
             <button type="submit" className="btn btn-primary" disabled={loading}>Save Draft</button>
           </div>
         </form>
+        {selectedId && loadedPatientId === selectedId && (
+          <DentistAssistancePanel
+            clinicId={clinicId}
+            encounter={latest ? { id: latest.id, version: latest.version } : null}
+            revision={latestRevision ? {
+              id: latestRevision.id,
+              revisionNumber: latestRevision.revisionNumber,
+              findings: latestRevision.findings,
+              patientInstructions: latestRevision.patientInstructions
+            } : null}
+            prescription={prescription ? { clinicianNotes: prescription.clinicianNotes } : null}
+            onAccessDenied={onAccessDenied}
+            onApplied={refreshAfterAssistance}
+            onReload={reloadAfterAssistanceConflict}
+          />
+        )}
         <div className="form-stack subpanel">
           <div>
             <h3>Synthetic academic prescription placeholders</h3>

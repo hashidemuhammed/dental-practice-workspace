@@ -430,6 +430,120 @@ dd {
   margin-bottom: 0.75rem;
 }
 
+.assistance-panel {
+  border-color: #93b4d3;
+  background: #f8fbff;
+}
+
+.assistance-panel h3,
+.assistance-panel h4 {
+  margin-bottom: 0.4rem;
+}
+
+.assistance-governance,
+.assistance-source,
+.assistance-run,
+.assistance-field-review {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.assistance-limits {
+  overflow-wrap: anywhere;
+}
+
+.assistance-notice,
+.assistance-source,
+.assistance-run,
+.assistance-field-review {
+  margin-block: 0.75rem;
+}
+
+.assistance-source,
+.assistance-run,
+.assistance-field-review {
+  padding: 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: #ffffff;
+}
+
+.assistance-source pre,
+.assistance-run pre {
+  min-height: 3rem;
+  max-height: 15rem;
+  margin: 0.25rem 0 0;
+  padding: 0.65rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  background: #f8fafc;
+  color: var(--ink);
+  font: 1rem/1.7 "Noto Sans Malayalam", "Noto Sans", "Kartika", system-ui, sans-serif;
+}
+
+.assistance-field-label {
+  display: inline-block;
+  margin-bottom: 0.2rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.assistance-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  margin-block: 0.75rem;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.assistance-confirm input {
+  flex: 0 0 auto;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: 0.25rem;
+  accent-color: var(--accent);
+}
+
+.assistance-stale {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-block: 0.75rem;
+}
+
+.assistance-warnings,
+.assistance-provenance {
+  padding: 0.65rem 0.8rem;
+  border-left: 4px solid #b7791f;
+  background: #fff8e6;
+  color: #503800;
+  overflow-wrap: anywhere;
+}
+
+.assistance-warnings ul,
+.assistance-provenance ul {
+  margin: 0.35rem 0 0;
+  padding-left: 1.35rem;
+}
+
+.assistance-provenance {
+  border-left-color: #0f5298;
+  background: #eaf3fc;
+  color: #0f2137;
+}
+
+.assistance-provenance mark {
+  font-family: "Noto Sans Malayalam", "Noto Sans", "Kartika", system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+
 .pdf-preview-backdrop {
   position: fixed;
   inset: 0;

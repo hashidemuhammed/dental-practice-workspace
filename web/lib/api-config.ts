@@ -41,6 +41,15 @@ export function computeCookieMaxAgeSeconds(expiresAtUtc?: string): number {
 
 const UUID_ROUTE = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
 const P05_DOWNLOAD_PATTERN = new RegExp(`^documents/${UUID_ROUTE}/download$`);
+const ASSISTANCE_EXECUTION_PATTERN = new RegExp(`^encounters/${UUID_ROUTE}/assistance-runs$`);
+const ASSISTANCE_PROXY_ROUTES: readonly { method: string; pattern: RegExp }[] = [
+  { method: "GET", pattern: /^assistance\/status$/ },
+  { method: "POST", pattern: ASSISTANCE_EXECUTION_PATTERN },
+  { method: "GET", pattern: new RegExp(`^assistance-runs/${UUID_ROUTE}$`) },
+  { method: "POST", pattern: new RegExp(`^drafts/${UUID_ROUTE}/accept-note-fields$`) },
+  { method: "POST", pattern: new RegExp(`^drafts/${UUID_ROUTE}/review-literal-fields$`) },
+  { method: "POST", pattern: new RegExp(`^drafts/${UUID_ROUTE}/reject$`) }
+];
 
 const P05_PROXY_ROUTES: readonly { method: string; pattern: RegExp }[] = [
   { method: "POST", pattern: new RegExp(`^approved-prescriptions/${UUID_ROUTE}/render$`) },
@@ -78,7 +87,8 @@ const ALLOWED_PROXY_PATTERNS: readonly RegExp[] = [
   /^patient\/registrations$/,
   /^patient\/history-reports$/,
   /^chart\/[0-9a-fA-F-]+\/(verify|history)$/,
-  ...P05_PROXY_ROUTES.map(route => route.pattern)
+  ...P05_PROXY_ROUTES.map(route => route.pattern),
+  ...ASSISTANCE_PROXY_ROUTES.map(route => route.pattern)
 ];
 
 const PUBLIC_GET_PATTERNS: readonly RegExp[] = [
@@ -122,7 +132,17 @@ export function resolveSafeBackendPath(segments: string[] | undefined, method?: 
     return null;
   }
 
+  const assistanceRoute = ASSISTANCE_PROXY_ROUTES.find(route => route.pattern.test(joined));
+  if (assistanceRoute && assistanceRoute.method !== method) {
+    return null;
+  }
+
   return `/api/v1/${joined}`;
+}
+
+export function isAssistanceExecutionProxyRequest(method: string, segments: string[] | undefined): boolean {
+  return method === "POST"
+    && Boolean(segments && ASSISTANCE_EXECUTION_PATTERN.test(segments.join("/")));
 }
 
 export function isProtectedDocumentDownload(segments: string[] | undefined): boolean {

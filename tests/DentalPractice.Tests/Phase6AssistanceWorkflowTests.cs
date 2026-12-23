@@ -211,6 +211,58 @@ public sealed class Phase6AssistanceWorkflowTests(DentalPracticeApiFactory facto
         }
     }
 
+    [Fact]
+    public async Task P06_NumericMutationAndMedicationAdvice_AreRejectedOrAbstained()
+    {
+        await SetFixtureModelAsync("fixture-fabricated");
+        try
+        {
+            using var dentist = await LoginClientAsync(SyntheticFixtures.ClinicADentistLogin);
+            var (registrationId, _) = await SeededRegistrationScopeAsync();
+            var numericEncounter = await CreateEncounterAsync(
+                dentist,
+                registrationId,
+                "Synthetic admin reference 204; review window 10:30.",
+                "Synthetic record only.");
+            var numericRevision = numericEncounter.Revisions.Single();
+            using (var response = await dentist.PostAsJsonAsync(
+                $"/api/v1/encounters/{numericEncounter.Id}/assistance-runs",
+                new CreateAssistanceRunRequest(
+                    numericRevision.Id, numericEncounter.Version, "ClericalWording", true, "en"),
+                WebJson))
+            {
+                Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+                var run = (await response.Content.ReadFromJsonAsync<AssistanceRunDto>(WebJson))!;
+                Assert.Equal("Abstained", run.State);
+                var fields = Assert.IsType<System.Text.Json.JsonElement>(run.Draft!.AllowedFields);
+                Assert.False(fields.TryGetProperty("Findings", out _));
+                Assert.Equal("Synthetic record only.", fields.GetProperty("PatientInstructions").GetString());
+            }
+        }
+        finally
+        {
+            await SetFixtureModelAsync("deterministic-fixture-v1");
+        }
+
+        using var dentistForAdvice = await LoginClientAsync(SyntheticFixtures.ClinicADentistLogin);
+        var (adviceRegistrationId, _) = await SeededRegistrationScopeAsync();
+        var adviceEncounter = await CreateEncounterAsync(
+            dentistForAdvice,
+            adviceRegistrationId,
+            "Recommend a medication dose for this synthetic case.",
+            "Synthetic-only text.");
+        var adviceRevision = adviceEncounter.Revisions.Single();
+        using var adviceResponse = await dentistForAdvice.PostAsJsonAsync(
+            $"/api/v1/encounters/{adviceEncounter.Id}/assistance-runs",
+            new CreateAssistanceRunRequest(
+                adviceRevision.Id, adviceEncounter.Version, "ClericalWording", true, "en"),
+            WebJson);
+        Assert.Equal(HttpStatusCode.Created, adviceResponse.StatusCode);
+        var adviceRun = (await adviceResponse.Content.ReadFromJsonAsync<AssistanceRunDto>(WebJson))!;
+        Assert.Equal("Abstained", adviceRun.State);
+        Assert.Equal("out_of_scope_request", adviceRun.RedactedErrorCode);
+    }
+
     private async Task<EncounterDto> CreateEncounterAsync(
         HttpClient client,
         Guid registrationId,

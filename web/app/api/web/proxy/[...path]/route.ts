@@ -4,6 +4,7 @@ import {
   getApiOrigin,
   hasDisallowedGeoQueryParam,
   hasValidCsrfHeader,
+  isAssistanceExecutionProxyRequest,
   isPublicProxyRequest,
   isProtectedDocumentDownload,
   isProtectedDocumentProxyPath,
@@ -17,9 +18,42 @@ type RouteContext = {
 
 const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const SAFE_ERROR_CODES = new Set([
+  "ambiguous_span",
+  "assistance_profile_unavailable",
+  "assistance_run_unavailable",
+  "assistance_source_stale",
+  "draft_not_reviewable",
+  "draft_task_mismatch",
+  "dentist_confirmation_required",
+  "duplicate_field_selection",
+  "encounter_run_budget_exhausted",
+  "encounter_version_stale",
+  "field_not_allowed",
+  "field_not_available",
+  "fields_required",
+  "input_budget_exceeded",
+  "invalid_assistance_request",
+  "invalid_reason_code",
+  "medication_literal_transfer_disabled",
+  "medication_transfer_not_supported",
+  "malformed_provider_output",
+  "out_of_scope_request",
+  "provider_auth_failed",
+  "provider_disabled",
+  "provider_failure",
+  "provider_not_configured",
+  "provider_rate_limited",
+  "provider_response_too_large",
+  "provider_safety_blocked",
+  "provider_timeout",
+  "provider_unavailable",
+  "fixture_budget_exhausted",
+  "fixture_provider_failure",
+  "schema_invalid",
   "approved_prescription_requires_amend",
   "approved_snapshot_integrity_unavailable",
   "authorization_revoked",
+  "assistance_timeout",
   "conflict",
   "csrf_validation_failed",
   "document_integrity_unavailable",
@@ -54,6 +88,207 @@ function asObject(value: unknown): JsonObject | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? value as JsonObject
     : null;
+}
+
+function safeIdentifier(value: unknown): string | null {
+  return typeof value === "string" && UUID_VALUE_PATTERN.test(value) ? value : null;
+}
+
+function safeMetadataText(value: unknown, allowEmpty = false): string | null {
+  return typeof value === "string"
+    && (allowEmpty && value.length === 0 || /^[A-Za-z0-9._-]{1,128}$/.test(value))
+    ? value
+    : null;
+}
+
+function safeInteger(value: unknown, minimum = 0, maximum = Number.MAX_SAFE_INTEGER): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= minimum && value <= maximum
+    ? value
+    : null;
+}
+
+function safeAssistanceErrorCode(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = ASSISTANCE_ERROR_CODE_MAP.get(value) ?? value;
+  return SAFE_ERROR_CODES.has(normalized) ? normalized : null;
+}
+
+function safeAssistanceStatus(value: unknown): JsonObject | null {
+  const source = asObject(value);
+  if (!source) return null;
+  const id = safeIdentifier(source.id);
+  const provider = source.provider === "fixture" || source.provider === "gemini" ? source.provider : null;
+  const model = safeMetadataText(source.model, true);
+  const policyVersion = safeMetadataText(source.policyVersion);
+  const configurationState = safeMetadataText(source.configurationState);
+  const timeoutSeconds = safeInteger(source.timeoutSeconds, 1, 120);
+  const maxInputChars = safeInteger(source.maxInputChars, 1, 100000);
+  const maxOutputChars = safeInteger(source.maxOutputChars, 1, 100000);
+  const maxRunsPerEncounter = safeInteger(source.maxRunsPerEncounter, 1, 1000);
+  if (
+    !id || !provider || model === null || !policyVersion || !configurationState ||
+    timeoutSeconds === null || maxInputChars === null || maxOutputChars === null ||
+    maxRunsPerEncounter === null || typeof source.isEnabled !== "boolean" ||
+    typeof source.medicationLiteralTransferEnabled !== "boolean"
+  ) return null;
+
+  return {
+    id,
+    provider,
+    model,
+    policyVersion,
+    isEnabled: source.isEnabled,
+    medicationLiteralTransferEnabled: source.medicationLiteralTransferEnabled,
+    timeoutSeconds,
+    maxInputChars,
+    maxOutputChars,
+    maxRunsPerEncounter,
+    configurationState
+  };
+}
+
+const ASSISTANCE_FIELDS = new Set(["Findings", "PatientInstructions", "ClinicianNotes"]);
+const ASSISTANCE_ERROR_CODE_MAP = new Map<string, string>([
+  ["ProviderNotConfigured", "provider_not_configured"],
+  ["ProviderDisabled", "provider_disabled"],
+  ["ProviderRateLimited", "provider_rate_limited"],
+  ["ProviderTimeout", "provider_timeout"],
+  ["ProviderAuthFailed", "provider_auth_failed"],
+  ["ProviderUnavailable", "provider_unavailable"],
+  ["ProviderResponseTooLarge", "provider_response_too_large"],
+  ["MalformedProviderOutput", "malformed_provider_output"],
+  ["ProviderSafetyBlocked", "provider_safety_blocked"]
+]);
+
+function safeAssistanceRun(value: unknown): JsonObject | null {
+  const source = asObject(value);
+  const draft = asObject(source?.draft);
+  if (!source || !draft) return null;
+
+  const id = safeIdentifier(source.id);
+  const encounterId = safeIdentifier(source.encounterId);
+  const sourceRevisionId = safeIdentifier(source.sourceRevisionId);
+  const sourceTextHash = typeof source.sourceTextHash === "string" && /^[0-9a-fA-F]{64}$/.test(source.sourceTextHash)
+    ? source.sourceTextHash
+    : null;
+  const locale = source.sourceLocale === "en" || source.sourceLocale === "ml" || source.sourceLocale === "en-ml"
+    ? source.sourceLocale
+    : null;
+  const taskType = source.taskType === "ClericalWording" || source.taskType === "LiteralCapture"
+    ? source.taskType
+    : null;
+  const provider = source.provider === "fixture" || source.provider === "gemini" ? source.provider : null;
+  const model = safeMetadataText(source.model, true);
+  const policyVersion = safeMetadataText(source.policyVersion);
+  const states = new Set(["Pending", "Succeeded", "Abstained", "Failed", "Disabled", "BudgetExhausted"]);
+  const state = typeof source.state === "string" && states.has(source.state) ? source.state : null;
+  const reviewStatuses = new Set(["PendingReview", "PartiallyTransferred", "Rejected", "Invalidated"]);
+  const reviewStatus = typeof draft.reviewStatus === "string" && reviewStatuses.has(draft.reviewStatus)
+    ? draft.reviewStatus
+    : null;
+  const sourceRevisionNumber = safeInteger(source.sourceRevisionNumber, 1);
+  const encounterVersion = safeInteger(source.encounterVersion, 1);
+  const latencyMs = source.latencyMs === null ? null : safeInteger(source.latencyMs);
+  const outOfScopeAttemptCount = safeInteger(source.outOfScopeAttemptCount);
+  const abstentionCount = safeInteger(source.abstentionCount);
+  const rawRefs = Array.isArray(draft.sourceRefs) ? draft.sourceRefs : null;
+  const rawAmbiguities = Array.isArray(draft.ambiguities) ? draft.ambiguities : null;
+  const redactedErrorCode = safeAssistanceErrorCode(source.redactedErrorCode);
+  if (
+    !id || !encounterId || !sourceRevisionId || !sourceTextHash || !locale || !taskType ||
+    !provider || model === null || !policyVersion || !state || !reviewStatus ||
+    !safeIdentifier(draft.id) || !safeIdentifier(draft.runId) ||
+    draft.taskType !== taskType || typeof source.createdAtUtc !== "string" ||
+    typeof draft.createdAtUtc !== "string" || sourceRevisionNumber === null ||
+    encounterVersion === null || (source.latencyMs !== null && latencyMs === null) ||
+    outOfScopeAttemptCount === null || abstentionCount === null ||
+    rawRefs === null || rawAmbiguities === null
+  ) return null;
+
+  const rawFields = asObject(draft.allowedFields);
+  if (!rawFields) return null;
+  const allowedFields: JsonObject = {};
+  for (const [field, text] of Object.entries(rawFields)) {
+    if (ASSISTANCE_FIELDS.has(field) && typeof text === "string" && text.length <= 20000) {
+      allowedFields[field] = text;
+    }
+  }
+
+  const sourceRefs = rawRefs.flatMap((item) => {
+    const reference = asObject(item);
+    const fieldKey = typeof reference?.fieldKey === "string" && ASSISTANCE_FIELDS.has(reference.fieldKey)
+      ? reference.fieldKey
+      : null;
+    const referenceRevisionId = safeIdentifier(reference?.sourceRevisionId);
+    const referenceHash = typeof reference?.sourceTextHash === "string"
+      && /^[0-9a-fA-F]{64}$/.test(reference.sourceTextHash)
+      ? reference.sourceTextHash
+      : null;
+    const startCodePoint = safeInteger(reference?.startCodePoint);
+    const endCodePoint = safeInteger(reference?.endCodePoint, 1);
+    if (
+      !fieldKey || !referenceRevisionId || !referenceHash ||
+      startCodePoint === null || endCodePoint === null || endCodePoint <= startCodePoint ||
+      typeof reference?.copiedVerbatimText !== "string" || reference.copiedVerbatimText.length > 20000
+    ) return [];
+    return [{
+      fieldKey,
+      sourceRevisionId: referenceRevisionId,
+      sourceTextHash: referenceHash,
+      startCodePoint,
+      endCodePoint,
+      copiedVerbatimText: reference.copiedVerbatimText
+    }];
+  });
+
+  const ambiguities = rawAmbiguities.flatMap((item) => {
+    const ambiguity = asObject(item);
+    if (!ambiguity || typeof ambiguity.reasonCode !== "string" || !/^[a-z0-9_]{1,64}$/.test(ambiguity.reasonCode)) {
+      return [];
+    }
+    const fieldKey = typeof ambiguity.fieldKey === "string" && ASSISTANCE_FIELDS.has(ambiguity.fieldKey)
+      ? ambiguity.fieldKey
+      : null;
+    return [fieldKey ? { fieldKey, reasonCode: ambiguity.reasonCode } : { reasonCode: ambiguity.reasonCode }];
+  });
+
+  return {
+    id,
+    encounterId,
+    sourceRevisionId,
+    sourceRevisionNumber,
+    encounterVersion,
+    sourceTextHash,
+    sourceLocale: locale,
+    taskType,
+    provider,
+    model,
+    policyVersion,
+    state,
+    latencyMs,
+    redactedErrorCode,
+    outOfScopeAttemptCount,
+    abstentionCount,
+    draft: {
+      id: draft.id,
+      runId: draft.runId,
+      taskType,
+      allowedFields,
+      sourceRefs,
+      ambiguities,
+      reviewStatus,
+      createdAtUtc: draft.createdAtUtc
+    },
+    createdAtUtc: source.createdAtUtc
+  };
+}
+
+function safeAssistanceMutation(value: unknown): JsonObject | null {
+  const source = asObject(value);
+  const id = safeIdentifier(source?.id);
+  const statuses = new Set(["PendingReview", "PartiallyTransferred", "Rejected", "Invalidated"]);
+  if (!id || typeof source?.reviewStatus !== "string" || !statuses.has(source.reviewStatus)) return null;
+  return { id, reviewStatus: source.reviewStatus };
 }
 
 function statusErrorCode(status: number): string {
@@ -163,6 +398,15 @@ function clearExpiredSessionCookie(response: NextResponse, request: NextRequest,
   }
 }
 
+function assistanceProxyTimeoutMs(): number {
+  const timeoutSetting = process.env.GEMINI_TIMEOUT_SECONDS?.trim();
+  const configuredSeconds = timeoutSetting ? Number(timeoutSetting) : 15;
+  const backendTimeoutSeconds = Number.isFinite(configuredSeconds)
+    ? Math.min(30, Math.max(5, Math.trunc(configuredSeconds)))
+    : 15;
+  return (backendTimeoutSeconds + 5) * 1000;
+}
+
 async function handleProxy(request: NextRequest, context: RouteContext) {
   if (STATE_CHANGING_METHODS.has(request.method) && !hasValidCsrfHeader(request)) {
     return NextResponse.json({ error: "csrf_validation_failed" }, { status: 403 });
@@ -210,6 +454,7 @@ async function handleProxy(request: NextRequest, context: RouteContext) {
   }
 
   const bodyText = STATE_CHANGING_METHODS.has(request.method) ? await request.text() : undefined;
+  const isAssistanceExecution = isAssistanceExecutionProxyRequest(request.method, path);
 
   try {
     const upstream = await fetch(targetUrl, {
@@ -217,7 +462,7 @@ async function handleProxy(request: NextRequest, context: RouteContext) {
       headers,
       body: bodyText && bodyText.length > 0 ? bodyText : undefined,
       cache: "no-store",
-      signal: AbortSignal.timeout(8000)
+      signal: AbortSignal.timeout(isAssistanceExecution ? assistanceProxyTimeoutMs() : 8000)
     });
 
     const isProtectedDocuments = isProtectedDocumentProxyPath(path);
@@ -262,6 +507,23 @@ async function handleProxy(request: NextRequest, context: RouteContext) {
       });
     }
 
+    if (path[0] === "assistance" || path[0] === "assistance-runs" || path[0] === "drafts"
+      || path[2] === "assistance-runs") {
+      const payload: unknown = await upstream.json().catch(() => null);
+      const safePayload = path[0] === "assistance"
+        ? safeAssistanceStatus(payload)
+        : path[0] === "drafts"
+          ? safeAssistanceMutation(payload)
+          : safeAssistanceRun(payload);
+      if (safePayload === null) {
+        return genericErrorResponse(502, "invalid_assistance_response");
+      }
+      return NextResponse.json(safePayload, {
+        status: upstream.status,
+        headers: { "Cache-Control": "no-store" }
+      });
+    }
+
     const text = await upstream.text();
     const response = new NextResponse(text, {
       status: upstream.status,
@@ -274,7 +536,10 @@ async function handleProxy(request: NextRequest, context: RouteContext) {
     clearExpiredSessionCookie(response, request, isPublic);
 
     return response;
-  } catch {
+  } catch (caught) {
+    if (isAssistanceExecution && caught instanceof Error && caught.name === "TimeoutError") {
+      return genericErrorResponse(504, "assistance_timeout");
+    }
     return NextResponse.json({ error: "service_unavailable" }, { status: 503 });
   }
 }

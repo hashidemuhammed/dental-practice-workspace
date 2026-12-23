@@ -50,6 +50,7 @@ services:
     build: ./web
     environment:
       DENTAL_API_ORIGIN: http://api:8080
+      GEMINI_TIMEOUT_SECONDS: ${GEMINI_TIMEOUT_SECONDS:-15}
     ports: [ "127.0.0.1:3000:3000" ]
     depends_on:
       api: { condition: service_healthy }
